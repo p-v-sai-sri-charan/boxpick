@@ -1,0 +1,16 @@
+{
+  "name": "boxpick-licensing-service",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Tiny Cloudflare Worker: trial-start tracking (survives reinstall) + Stripe checkout/webhook/license-status. The only piece of custom server infrastructure BoxPick needs -- everything else about billing is Stripe's problem.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:create": "wrangler d1 create boxpick-licensing",
+    "db:migrate:remote": "wrangler d1 execute boxpick-licensing --remote --file=./schema.sql",
+    "db:migrate:local": "wrangler d1 execute boxpick-licensing --local --file=./schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}

@@ -1,0 +1,184 @@
+const { ipcMain, dialog, shell, app } = require('electron');
+const { spawn } = require('child_process');
+const path = require('path');
+const os = require('os');
+
+// Places real files on the OS clipboard (not just an image blob) so the
+// user can Ctrl+V them into Explorer, email, Slack, WhatsApp Desktop, etc.
+// Electron's own clipboard module has no cross-platform "file drop" write,
+// so this shells out to PowerShell's Set-Clipboard, which does exactly
+// that on Windows.
+function sharePhotosViaClipboard(filePaths) {
+  return new Promise((resolve, reject) => {
+    if (!filePaths || filePaths.length === 0) {
+      reject(new Error('no photos selected'));
+      return;
+    }
+    const literalList = filePaths.map((p) => `'${p.replace(/'/g, "''")}'`).join(',');
+    const script = `Set-Clipboard -LiteralPath @(${literalList})`;
+    const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
+    let stderr = '';
+    proc.stderr.on('data', (d) => { stderr += d; });
+    proc.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(stderr.trim() || `powershell exited with code ${code}`));
+    });
+    proc.on('error', reject);
+  });
+}
+
+function registerIpcHandlers(sidecar, getMainWindow) {
+  ipcMain.handle('sidecar:health', () => sidecar.call('/health'));
+  ipcMain.handle('sidecar:systemInfo', () => sidecar.call('/system/info'));
+  ipcMain.handle('sidecar:diagnostics', () => sidecar.call('/system/diagnostics'));
+  ipcMain.handle('sidecar:getProfile', () => sidecar.call('/system/profile'));
+  ipcMain.handle('sidecar:setProfile', (event, profile) =>
+    sidecar.call('/system/profile', { method: 'POST', body: JSON.stringify(profile) })
+  );
+
+  ipcMain.handle('sidecar:licenseStatus', () => sidecar.call('/license/status'));
+  ipcMain.handle('sidecar:licenseActivate', (event, email) =>
+    sidecar.call('/license/activate', { method: 'POST', body: JSON.stringify({ email }) })
+  );
+  ipcMain.handle('sidecar:licenseCheckout', async (event, emailAddr, plan) => {
+    const { url } = await sidecar.call('/license/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ email: emailAddr, plan }),
+    });
+    await shell.openExternal(url);
+    return { opened: true };
+  });
+
+  ipcMain.handle('sidecar:search', (event, query, limit, filters) =>
+    sidecar.call('/search', {
+      method: 'POST',
+      body: JSON.stringify({ query, limit: limit || 20, ...(filters || {}) }),
+    })
+  );
+
+  ipcMain.handle('sidecar:places', () => sidecar.call('/places'));
+  ipcMain.handle('sidecar:placePhotos', (event, placeName) =>
+    sidecar.call(`/places/${encodeURIComponent(placeName)}/photos`)
+  );
+
+  ipcMain.handle('sidecar:listMoods', () => sidecar.call('/moods'));
+  ipcMain.handle('sidecar:moodPhotos', (event, mood) => sidecar.call(`/moods/${encodeURIComponent(mood)}/photos`));
+
+  ipcMain.handle('sidecar:listDocuments', () => sidecar.call('/documents'));
+  ipcMain.handle('sidecar:onThisDay', () => sidecar.call('/on-this-day'));
+  ipcMain.handle('sidecar:listDuplicates', () => sidecar.call('/duplicates'));
+
+  ipcMain.handle('sidecar:listPeople', () => sidecar.call('/people'));
+  ipcMain.handle('sidecar:personPhotos', (event, personId) => sidecar.call(`/people/${personId}/photos`));
+  ipcMain.handle('sidecar:renamePerson', (event, personId, name) =>
+    sidecar.call(`/people/${personId}/name`, {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    })
+  );
+
+  ipcMain.handle('sidecar:listCollections', (event, kind) => sidecar.call(`/collections?kind=${encodeURIComponent(kind)}`));
+  ipcMain.handle('sidecar:createCollection', (event, kind, name) =>
+    sidecar.call('/collections', { method: 'POST', body: JSON.stringify({ kind, name }) })
+  );
+  ipcMain.handle('sidecar:deleteCollection', (event, collectionId) =>
+    sidecar.call(`/collections/${collectionId}`, { method: 'DELETE' })
+  );
+  ipcMain.handle('sidecar:collectionPhotos', (event, collectionId) =>
+    sidecar.call(`/collections/${collectionId}/photos`)
+  );
+  ipcMain.handle('sidecar:addToCollection', (event, collectionId, photoIds) =>
+    sidecar.call(`/collections/${collectionId}/photos`, {
+      method: 'POST',
+      body: JSON.stringify({ photo_ids: photoIds }),
+    })
+  );
+  ipcMain.handle('sidecar:removeFromCollection', (event, collectionId, photoIds) =>
+    sidecar.call(`/collections/${collectionId}/photos/remove`, {
+      method: 'POST',
+      body: JSON.stringify({ photo_ids: photoIds }),
+    })
+  );
+
+  ipcMain.handle('sidecar:indexStart', (event, folders) =>
+    sidecar.call('/index/start', {
+      method: 'POST',
+      body: JSON.stringify({ folders }),
+    })
+  );
+
+  ipcMain.handle('sidecar:jobsStatus', () => sidecar.call('/jobs/status'));
+  ipcMain.handle('sidecar:jobsPause', () => sidecar.call('/jobs/pause', { method: 'POST' }));
+  ipcMain.handle('sidecar:jobsResume', () => sidecar.call('/jobs/resume', { method: 'POST' }));
+
+  ipcMain.handle('sidecar:listFolders', () => sidecar.call('/folders'));
+  ipcMain.handle('sidecar:removeFolder', (event, folderId) => sidecar.call(`/folders/${folderId}`, { method: 'DELETE' }));
+
+  ipcMain.handle('sidecar:setProviderMode', (event, mode) =>
+    sidecar.call('/system/provider', {
+      method: 'POST',
+      body: JSON.stringify({ provider_mode: mode }),
+    })
+  );
+
+  ipcMain.handle('dialog:pickFolder', async () => {
+    const result = await dialog.showOpenDialog(getMainWindow(), {
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || result.filePaths.length === 0) return null;
+    return result.filePaths[0];
+  });
+
+  ipcMain.handle('shell:showInFolder', (event, filePath) => {
+    shell.showItemInFolder(filePath);
+  });
+
+  // Duplicate-review "delete" action: send the real file to the Recycle Bin
+  // (reversible, unlike a permanent delete) and only then soft-delete the DB
+  // row -- if the trash step fails (e.g. file locked/already gone), the
+  // photo correctly stays visible rather than disappearing from the library
+  // while the file remains on disk.
+  ipcMain.handle('shell:trashAndDeletePhoto', async (event, photoId, filePath) => {
+    await shell.trashItem(filePath);
+    return sidecar.call(`/photos/${photoId}`, { method: 'DELETE' });
+  });
+
+  ipcMain.handle('shell:sharePhotos', (event, filePaths) => sharePhotosViaClipboard(filePaths));
+
+  ipcMain.handle('shell:shareApp', () => {
+    const subject = encodeURIComponent('Check out BoxPick');
+    const body = encodeURIComponent(
+      "I've been using BoxPick to organize and search my photos locally with AI -- thought you might like it too."
+    );
+    return shell.openExternal(`mailto:?subject=${subject}&body=${body}`);
+  });
+
+  ipcMain.handle('shell:openLogsFolder', () => {
+    const base = sidecar.appDataDir || app.getPath('userData');
+    return shell.openPath(path.join(base, 'logs'));
+  });
+
+  // Gathered entirely on the Electron side, deliberately not calling the
+  // sidecar -- this is used for the startup-error report, precisely the
+  // situation where the sidecar is down and can't answer /system/diagnostics
+  // itself.
+  ipcMain.handle('app:basicDiagnostics', () => ({
+    appVersion: app.getVersion(),
+    electronVersion: process.versions.electron,
+    chromeVersion: process.versions.chrome,
+    nodeVersion: process.versions.node,
+    platform: `${os.type()} ${os.release()} (${process.arch})`,
+    isPackaged: app.isPackaged,
+    logsDir: path.join(sidecar.appDataDir || app.getPath('userData'), 'logs'),
+  }));
+
+  ipcMain.handle('shell:sendDiagnosticReport', (event, reportText) => {
+    const subject = encodeURIComponent('BoxPick diagnostic report');
+    const body = encodeURIComponent(reportText);
+    return shell.openExternal(`mailto:?subject=${subject}&body=${body}`);
+  });
+
+  ipcMain.handle('app:quit', () => app.quit());
+}
+
+module.exports = { registerIpcHandlers };

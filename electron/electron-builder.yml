@@ -1,0 +1,48 @@
+appId: com.boxpick.app
+productName: BoxPick
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - src/**/*
+  - package.json
+
+# The PyInstaller onedir output and the ONNX models/tokenizer data ship as
+# extraResources sitting next to the app (accessible via process.resourcesPath
+# at runtime) rather than inside an asar archive -- per the plan, this keeps
+# the large model files swappable/updatable independent of the app code, and
+# native binaries generally shouldn't be crammed into asar anyway.
+extraResources:
+  - from: ../backend/dist/boxpick-backend
+    to: backend
+  - from: ../backend/models
+    to: models
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: "${productName}-Setup-${version}.${ext}"
+  # No code-signing certificate configured yet -- see M4 notes. Add
+  # `signtool`/`certificateFile` config here once a real Authenticode cert
+  # is available; until then, builds are unsigned and will trigger Windows
+  # SmartScreen warnings on install (expected, flagged in the plan's risks).
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - x64
+        - arm64
+  category: public.app-category.photography
+  # Requires an Apple Developer Program membership + notarization, and can
+  # only actually be built on macOS (PyInstaller does not cross-compile) --
+  # not buildable or testable from this Windows dev environment. See M4
+  # notes for what's still needed before a real macOS release.

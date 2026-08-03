@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>BoxPick</title>
+<style>
+  :root {
+    --cream: #f6ecdd;
+    --cream-deep: #ecdcc2;
+    --orange: #ff7a3d;
+    --orange-deep: #e85f22;
+    --ink: #241d15;
+    --ink-soft: #6b5f4f;
+    --glass-bg: rgba(255, 255, 255, 0.5);
+    --glass-bg-strong: rgba(255, 255, 255, 0.72);
+    --glass-border: rgba(255, 255, 255, 0.65);
+    --glass-shadow: 0 8px 32px rgba(120, 80, 30, 0.14);
+    --page-max: 1400px;
+    --gutter: clamp(12px, 2.5vw, 24px);
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body { overflow-x: hidden; }
+
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    background:
+      radial-gradient(circle at 12% -10%, rgba(255, 154, 90, 0.45), transparent 45%),
+      radial-gradient(circle at 90% 10%, rgba(255, 210, 160, 0.5), transparent 40%),
+      radial-gradient(circle at 50% 120%, rgba(230, 190, 140, 0.4), transparent 50%),
+      linear-gradient(180deg, var(--cream) 0%, var(--cream-deep) 100%);
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page { max-width: var(--page-max); margin: 0 auto; padding: 14px var(--gutter); }
+
+  .glass {
+    background: var(--glass-bg);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    border-radius: 16px;
+  }
+
+  header {
+    margin: 18px var(--gutter) 0;
+    padding: 14px 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+  }
+  header.page { margin-left: auto; margin-right: auto; }
+
+  .brand {
+    font-weight: 700;
+    font-size: 17px;
+    letter-spacing: 0.1px;
+    color: var(--ink);
+    margin-right: auto;
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .brand .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 10px rgba(255, 122, 61, 0.8); flex-shrink: 0; }
+
+  #status { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+  #status.warning { color: #c2603f; font-weight: 600; }
+
+  .provider-toggle { display: flex; align-items: center; gap: 6px; }
+  .provider-icon { font-size: 14px; opacity: 0.7; }
+  #provider-select { padding: 7px 10px; font-size: 12px; min-width: 0; }
+
+  button {
+    padding: 9px 16px;
+    background: linear-gradient(180deg, var(--orange) 0%, var(--orange-deep) 100%);
+    border: none;
+    color: #fff8f2;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgba(232, 95, 34, 0.35);
+    transition: transform 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+  }
+  button:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 6px 18px rgba(232, 95, 34, 0.45); }
+  button:active:not(:disabled) { transform: translateY(0); }
+  button:disabled { opacity: 0.45; cursor: default; box-shadow: none; transform: none; }
+  button.secondary {
+    background: var(--glass-bg-strong);
+    color: var(--ink);
+    box-shadow: none;
+    border: 1px solid rgba(120, 90, 50, 0.18);
+  }
+  button.secondary:hover:not(:disabled) { background: rgba(255, 255, 255, 0.9); }
+
+  /* Tab nav */
+  #tabs-wrap {
+    margin: 14px auto 0; padding: 12px 0px; max-width: var(--page-max);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  #tabs { padding: 6px; display: inline-flex; gap: 4px; flex-wrap: wrap; max-width: 100%; overflow-x: auto; align-items: start;}
+  .icon-btn {
+    width: 40px; height: 40px; border-radius: 50%; padding: 0; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center; font-size: 16px;
+  }
+  .tab-btn {
+    background: transparent;
+    color: var(--ink-soft);
+    box-shadow: none;
+    padding: 8px 16px;
+    border-radius: 10px;
+    white-space: nowrap;
+  }
+  /* :not(.active) matters here: without it, hovering the *currently active*
+     tab let this rule's background win (higher specificity than
+     .tab-btn.active's) while leaving .active's white text untouched --
+     white text on a near-white hover background, unreadable. */
+  .tab-btn:hover:not(:disabled):not(.active) { background: rgba(255, 255, 255, 0.5); color: var(--ink); transform: none; box-shadow: none; }
+  .tab-btn.active {
+    background: linear-gradient(180deg, var(--orange) 0%, var(--orange-deep) 100%);
+    color: #fff8f2;
+    box-shadow: 0 4px 14px rgba(232, 95, 34, 0.35);
+  }
+  .tab-btn.active:hover:not(:disabled) {
+    background: linear-gradient(180deg, var(--orange) 0%, var(--orange-deep) 100%);
+    color: #fff8f2;
+  }
+
+  #search-panel { margin: 14px auto 0; padding: 16px 18px; }
+  #search-row { display: flex; gap: 10px; align-items: center; position: relative; flex-wrap: wrap; }
+  #search-row .search-icon {
+    position: absolute; left: 14px; top: 50%; transform: translateY(-50%);
+    color: var(--ink-soft); pointer-events: none; font-size: 14px;
+  }
+  #search-row input[type=text] { padding-left: 38px; min-width: 200px; }
+
+  input[type=text], input[type=date], select {
+    padding: 10px 14px;
+    background: var(--glass-bg-strong);
+    border: 1px solid rgba(120, 90, 50, 0.18);
+    color: var(--ink);
+    border-radius: 10px;
+    font-size: 14px;
+  }
+  input[type=text] { flex: 1; }
+  input[type=text]::placeholder { color: var(--ink-soft); }
+  input[type=text]:focus, input[type=date]:focus, select:focus { outline: 2px solid rgba(255, 122, 61, 0.45); }
+
+  #filters-row {
+    display: none;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(120, 90, 50, 0.14);
+  }
+  #filters-row.visible { display: flex; }
+  #filters-row label { font-size: 12px; color: var(--ink-soft); display: flex; align-items: center; gap: 6px; }
+  #place-select { min-width: 160px; max-width: 100%; }
+
+  #progress-row {
+    display: none;
+    align-items: center;
+    gap: 12px;
+    margin: 12px auto 0;
+    padding: 12px 18px;
+  }
+  #progress-row.visible { display: flex; }
+  #progress-bar-track { flex: 1; height: 8px; background: rgba(120, 90, 50, 0.15); border-radius: 4px; overflow: hidden; min-width: 80px; }
+  #progress-bar-fill { height: 100%; background: linear-gradient(90deg, var(--orange), var(--orange-deep)); width: 0%; transition: width 0.3s ease; border-radius: 4px; }
+  #progress-text { font-size: 12px; color: var(--ink-soft); white-space: nowrap; }
+  #pause-resume-btn { padding: 5px 12px; font-size: 12px; }
+
+  .view { animation: fadeIn 0.25s ease; }
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+  #grid, .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 14px; padding: 18px var(--gutter); max-width: var(--page-max); margin: 0 auto; }
+  .card {
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(120, 80, 30, 0.10);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(120, 80, 30, 0.18); }
+  .card img { width: 100%; height: 150px; object-fit: cover; display: block; background: rgba(120, 90, 50, 0.08); }
+  .card .meta { padding: 8px 10px; font-size: 11px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card .snippet { padding: 0 10px 8px; font-size: 11px; color: var(--ink-soft); opacity: 0.85; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+
+  /* People grid (circular avatars) */
+  #people-toolbar, #places-toolbar, #moods-toolbar, #documents-toolbar,
+  #onthisday-toolbar, #duplicates-toolbar {
+    margin: 14px var(--gutter) 0; padding: 14px 18px; display: flex; align-items: center; gap: 10px; max-width: var(--page-max); margin-left: auto; margin-right: auto;
+  }
+  .hint { font-size: 12px; color: var(--ink-soft); }
+  #people-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 16px; padding: 18px var(--gutter); max-width: var(--page-max); margin: 0 auto; }
+  .person-card { text-align: center; }
+  .person-card .face-thumb {
+    width: 112px; height: 112px; border-radius: 50%; object-fit: cover;
+    margin: 0 auto 8px; display: block; cursor: pointer;
+    border: 3px solid var(--glass-bg-strong);
+    box-shadow: 0 6px 18px rgba(120, 80, 30, 0.14);
+    transition: transform 0.15s ease;
+  }
+  .person-card .face-thumb:hover { transform: scale(1.05); }
+  .person-card .face-count { font-size: 11px; color: var(--ink-soft); margin-bottom: 4px; }
+  .person-card input.name-input {
+    width: 112px; text-align: center; font-size: 12px; padding: 6px 8px;
+    background: var(--glass-bg-strong); border-radius: 8px;
+  }
+  .person-card input.name-input::placeholder { color: var(--ink-soft); font-style: italic; }
+
+  /* Places / Moods grid (rectangular cards) */
+  .tile-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 16px; padding: 18px var(--gutter); max-width: var(--page-max); margin: 0 auto; }
+  .tile-card {
+    background: var(--glass-bg-strong);
+    border: 1px solid var(--glass-border);
+    border-radius: 14px;
+    overflow: hidden;
+    cursor: pointer;
+    box-shadow: 0 6px 18px rgba(120, 80, 30, 0.10);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .tile-card:hover { transform: translateY(-2px); box-shadow: 0 10px 24px rgba(120, 80, 30, 0.18); }
+  .tile-card img { width: 100%; height: 130px; object-fit: cover; display: block; background: rgba(120, 90, 50, 0.08); }
+  .tile-card .tile-label { padding: 10px 12px 2px; font-weight: 600; font-size: 13px; text-transform: capitalize; }
+  .tile-card .tile-count { padding: 0 12px 10px; font-size: 11px; color: var(--ink-soft); }
+  .mood-emoji { font-size: 15px; margin-right: 4px; }
+
+  #detail-header { margin: 14px var(--gutter) 0; padding: 14px 18px; display: flex; align-items: center; gap: 12px; max-width: var(--page-max); margin-left: auto; margin-right: auto; }
+  #detail-header #back-btn { padding: 6px 14px; font-size: 12px; }
+  #detail-name { font-weight: 700; font-size: 15px; text-transform: capitalize; }
+  #detail-count { font-size: 12px; color: var(--ink-soft); }
+  #delete-collection-btn { padding: 6px 12px; font-size: 12px; margin-left: auto; background: linear-gradient(180deg, #e0503a 0%, #c23d29 100%); box-shadow: 0 4px 14px rgba(194, 61, 41, 0.35); }
+
+  /* New-card ("+ Add") */
+  .new-card {
+    background: transparent;
+    border: 2px dashed rgba(120, 90, 50, 0.3);
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 6px;
+    cursor: pointer;
+    color: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 600;
+    min-height: 130px;
+    transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+  }
+  .new-card:hover { border-color: var(--orange); color: var(--orange-deep); background: rgba(255, 122, 61, 0.06); }
+  .new-card .plus { font-size: 26px; line-height: 1; }
+  .person-card .new-card { width: 112px; height: 112px; border-radius: 50%; margin: 0 auto 8px; min-height: 0; }
+
+  /* Custom-collection badge + delete button on tile/person cards */
+  .tile-card, .person-card { position: relative; }
+  .custom-badge {
+    position: absolute; top: 8px; left: 8px; background: rgba(255, 122, 61, 0.92); color: #fff;
+    font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 20px; letter-spacing: 0.3px;
+    text-transform: uppercase; z-index: 2;
+  }
+  .delete-collection-badge {
+    position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%;
+    background: rgba(20, 15, 10, 0.55); color: #fff; border: none; display: flex; align-items: center;
+    justify-content: center; cursor: pointer; font-size: 12px; z-index: 2; padding: 0; box-shadow: none;
+    opacity: 0; transition: opacity 0.15s ease, background 0.15s ease;
+  }
+  .tile-card:hover .delete-collection-badge, .person-card:hover .delete-collection-badge { opacity: 1; }
+  .delete-collection-badge:hover { background: #c23d29; box-shadow: none; transform: none; }
+  .person-card .delete-collection-badge { top: 0; right: 4px; }
+
+  /* Selection */
+  #grid-toolbar { display: flex; align-items: center; gap: 10px; padding: 0 var(--gutter); max-width: var(--page-max); margin: 4px auto 0; }
+  #grid-toolbar.hidden { display: none; }
+  #select-toggle-btn { padding: 6px 14px; font-size: 12px; }
+  .card.selectable, .card-grid.selecting .card { cursor: pointer; }
+  .card { position: relative; }
+  .select-check {
+    position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.85); border: 2px solid rgba(120, 90, 50, 0.4);
+    display: none; align-items: center; justify-content: center; font-size: 12px; color: transparent; z-index: 2;
+  }
+  .card-grid.selecting .select-check, #grid.selecting .select-check { display: flex; }
+  .card.selected .select-check { background: var(--orange); border-color: var(--orange-deep); color: #fff; }
+  .card.selected { outline: 2px solid var(--orange); outline-offset: -2px; }
+
+  #bulk-bar {
+    display: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 10px var(--gutter) 0;
+    padding: 12px 16px;
+    max-width: var(--page-max);
+    margin-left: auto; margin-right: auto;
+  }
+  #bulk-bar.visible { display: flex; }
+  #bulk-bar .bulk-count { font-size: 12px; font-weight: 600; white-space: nowrap; }
+  #bulk-bar select, #bulk-bar input[type=text] { padding: 7px 10px; font-size: 12px; }
+  #bulk-bar button { padding: 7px 12px; font-size: 12px; }
+
+  /* Name-prompt modal -- window.prompt() doesn't show a real dialog in
+     Electron's renderer by default (silently returns null), so collection
+     naming needs its own lightweight in-page modal instead. */
+  #name-modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(30, 20, 10, 0.35);
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  #name-modal-overlay.visible { display: flex; }
+  #name-modal {
+    background: var(--cream); border-radius: 16px; padding: 20px; width: 320px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); border: 1px solid var(--glass-border);
+  }
+  #name-modal h3 { margin: 0 0 12px; font-size: 14px; }
+  #name-modal input[type=text] { width: 100%; margin-bottom: 14px; }
+  #name-modal .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+  #name-modal .modal-actions button { padding: 7px 14px; font-size: 12px; }
+
+  /* Folders modal */
+  #folders-modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(30, 20, 10, 0.35);
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  #folders-modal-overlay.visible { display: flex; }
+  #folders-modal {
+    background: var(--cream); border-radius: 16px; padding: 20px; width: 460px; max-width: 90vw;
+    max-height: 80vh; display: flex; flex-direction: column;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); border: 1px solid var(--glass-border);
+  }
+  #folders-modal h3 { margin: 0 0 12px; font-size: 14px; }
+  #folders-list { overflow-y: auto; flex: 1; margin-bottom: 14px; display: flex; flex-direction: column; gap: 8px; }
+  #folders-list .hint { padding: 12px 0; }
+  .folder-row {
+    display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    background: var(--glass-bg-strong); border-radius: 10px; border: 1px solid rgba(120, 90, 50, 0.14);
+  }
+  .folder-row .folder-path {
+    flex: 1; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    direction: rtl; text-align: left;
+  }
+  .folder-row .folder-count { font-size: 11px; color: var(--ink-soft); white-space: nowrap; }
+  .folder-row .folder-remove-btn {
+    padding: 4px 9px; font-size: 12px; background: transparent; box-shadow: none;
+    color: var(--ink-soft); border: 1px solid rgba(120, 90, 50, 0.25);
+  }
+  .folder-row .folder-remove-btn:hover { background: #e0503a; color: #fff; border-color: #e0503a; }
+  #folders-modal .modal-actions { display: flex; justify-content: space-between; gap: 8px; }
+  #folders-modal .modal-actions button { padding: 8px 16px; font-size: 12px; }
+
+  #empty { padding: 60px 20px; text-align: center; color: var(--ink-soft); font-size: 14px; }
+  #empty .empty-icon { font-size: 30px; display: block; margin-bottom: 10px; opacity: 0.6; }
+  .hidden { display: none !important; }
+
+  /* Skips paint/layout work for off-screen cards natively (Chromium), so
+     very large result grids (10k-100k photos) stay smooth without a custom
+     DOM-recycling virtualization layer. Pairs with the existing
+     loading="lazy" on <img> which already defers the network fetch. */
+  .card, .tile-card, .person-card { content-visibility: auto; contain-intrinsic-size: 200px 210px; }
+  .person-card { contain-intrinsic-size: 130px 180px; }
+
+  /* Onboarding hint bar */
+  #onboarding-hint { margin: 12px auto 0; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+  #onboarding-hint-dismiss { padding: 5px 12px; font-size: 12px; }
+
+  /* Trial banner */
+  #trial-banner { margin: 12px auto 0; padding: 12px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
+  #trial-banner.urgent { background: rgba(224, 80, 58, 0.14); border-color: rgba(194, 61, 41, 0.35); }
+  #trial-banner.urgent #trial-banner-text { color: #c23d29; font-weight: 600; }
+  #trial-banner-subscribe-btn { padding: 5px 14px; font-size: 12px; }
+
+  /* Paywall */
+  #paywall-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(20, 12, 8, 0.55);
+    align-items: center; justify-content: center; z-index: 250;
+  }
+  #paywall-overlay.visible { display: flex; }
+  #paywall-card {
+    background: var(--cream); border-radius: 16px; padding: 26px; width: 420px; max-width: 90vw;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); border: 1px solid var(--glass-border);
+  }
+  #paywall-card h3 { margin: 0 0 8px; font-size: 18px; text-align: center; }
+  #paywall-card .modal-sub { text-align: center; margin: 0 0 18px; }
+  #paywall-plans { display: flex; gap: 10px; margin-bottom: 14px; }
+  #paywall-plans button {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 14px 10px;
+  }
+  .paywall-plan-name { font-size: 12px; font-weight: 600; opacity: 0.85; }
+  .paywall-plan-price { font-size: 16px; font-weight: 700; }
+  .paywall-save { font-size: 9px; font-weight: 700; opacity: 0.8; text-transform: uppercase; }
+  #paywall-card .modal-actions { flex-direction: column; gap: 8px; }
+  #paywall-card .modal-actions button { width: 100%; }
+
+  /* Profile modal (first-run) */
+  #profile-modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(30, 20, 10, 0.45);
+    align-items: center; justify-content: center; z-index: 200;
+  }
+  #profile-modal-overlay.visible { display: flex; }
+  #profile-modal {
+    background: var(--cream); border-radius: 16px; padding: 24px; width: 380px; max-width: 90vw;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.35); border: 1px solid var(--glass-border);
+  }
+  #profile-modal h3 { margin: 0 0 8px; font-size: 17px; }
+  #profile-modal .modal-sub { margin: 0 0 16px; font-size: 12px; color: var(--ink-soft); line-height: 1.5; }
+  .modal-field { display: block; font-size: 12px; color: var(--ink-soft); margin-bottom: 12px; }
+  .modal-field input { width: 100%; margin-top: 5px; }
+  .modal-optional { font-weight: 400; opacity: 0.7; }
+  .modal-error { color: #c2603f; font-size: 12px; margin-bottom: 10px; }
+  #profile-modal .modal-actions { justify-content: flex-end; }
+
+  /* Diagnostics modal */
+  #diagnostics-modal-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(30, 20, 10, 0.35);
+    align-items: center; justify-content: center; z-index: 100;
+  }
+  #diagnostics-modal-overlay.visible { display: flex; }
+  #diagnostics-modal {
+    background: var(--cream); border-radius: 16px; padding: 20px; width: 420px; max-width: 90vw;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3); border: 1px solid var(--glass-border);
+  }
+  #diagnostics-modal h3 { margin: 0 0 12px; font-size: 14px; }
+  #diagnostics-body { font-size: 11px; line-height: 1.6; }
+  #diagnostics-modal .modal-actions { flex-wrap: wrap; }
+
+  /* Startup error overlay */
+  #startup-error-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(20, 12, 8, 0.6);
+    align-items: center; justify-content: center; z-index: 500;
+  }
+  #startup-error-overlay.visible { display: flex; }
+  #startup-error-card {
+    background: var(--cream); border-radius: 16px; padding: 28px; width: 460px; max-width: 90vw;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.4); border: 1px solid var(--glass-border); text-align: center;
+  }
+  #startup-error-icon { font-size: 34px; margin-bottom: 6px; }
+  #startup-error-card h3 { margin: 0 0 8px; font-size: 18px; }
+  #startup-error-card .modal-sub { text-align: left; }
+  #startup-error-detail {
+    text-align: left; background: rgba(120, 90, 50, 0.08); border-radius: 10px; padding: 10px 12px;
+    font-size: 11px; color: var(--ink-soft); max-height: 160px; overflow-y: auto; white-space: pre-wrap;
+    word-break: break-word; margin-bottom: 14px; font-family: Consolas, monospace;
+  }
+  #startup-error-card .modal-actions { justify-content: center; flex-wrap: wrap; }
+  #startup-error-quit-btn { background: linear-gradient(180deg, #e0503a 0%, #c23d29 100%); box-shadow: 0 4px 14px rgba(194, 61, 41, 0.35); }
+
+  /* Lightbox (in-app image viewer) */
+  #lightbox-overlay {
+    display: none; position: fixed; inset: 0; background: rgba(10, 8, 5, 0.92);
+    align-items: center; justify-content: center; z-index: 300; flex-direction: column;
+  }
+  #lightbox-overlay.visible { display: flex; }
+  #lightbox-img { max-width: 88vw; max-height: 76vh; object-fit: contain; border-radius: 8px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+  #lightbox-close-btn {
+    position: absolute; top: 18px; right: 22px; width: 40px; height: 40px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12); color: #fff; box-shadow: none; font-size: 20px;
+    display: flex; align-items: center; justify-content: center; padding: 0; line-height: 1;
+  }
+  #lightbox-close-btn:hover { background: rgba(255, 255, 255, 0.22); }
+  #lightbox-prev-btn, #lightbox-next-btn {
+    position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12); color: #fff; box-shadow: none; font-size: 18px;
+    display: flex; align-items: center; justify-content: center; padding: 0;
+  }
+  #lightbox-prev-btn:hover:not(:disabled), #lightbox-next-btn:hover:not(:disabled) { background: rgba(255, 255, 255, 0.22); }
+  #lightbox-prev-btn:disabled, #lightbox-next-btn:disabled { opacity: 0.25; cursor: default; }
+  #lightbox-prev-btn { left: 22px; }
+  #lightbox-next-btn { right: 22px; }
+  #lightbox-footer {
+    margin-top: 16px; display: flex; align-items: center; gap: 16px; max-width: 88vw;
+  }
+  #lightbox-caption { color: rgba(255, 255, 255, 0.75); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #lightbox-footer button { padding: 7px 14px; font-size: 12px; }
+
+  /* Right-click context menu */
+  #context-menu {
+    position: fixed; z-index: 400; background: var(--cream); border-radius: 10px; padding: 6px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3); border: 1px solid var(--glass-border); min-width: 170px;
+  }
+  #context-menu button {
+    display: block; width: 100%; text-align: left; background: transparent; box-shadow: none;
+    color: var(--ink); padding: 8px 12px; font-size: 12px; font-weight: 500; border-radius: 6px;
+  }
+  #context-menu button:hover { background: rgba(255, 122, 61, 0.14); transform: none; }
+
+  /* Duplicates view */
+  #duplicates-view { padding: 18px var(--gutter); max-width: var(--page-max); margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  .dup-group { padding: 14px; }
+  .dup-group-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 10px; }
+  .dup-row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .dup-item { position: relative; width: 140px; }
+  .dup-item img { width: 140px; height: 110px; object-fit: cover; border-radius: 10px; display: block; background: rgba(120, 90, 50, 0.08); }
+  .dup-keep-badge { position: absolute; top: 6px; left: 6px; background: rgba(76, 155, 90, 0.92); color: #fff; font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 20px; text-transform: uppercase; }
+  .dup-trash-btn { width: 100%; margin-top: 6px; padding: 5px 8px; font-size: 11px; background: transparent; box-shadow: none; color: var(--ink-soft); border: 1px solid rgba(120, 90, 50, 0.25); }
+  .dup-trash-btn:hover:not(:disabled) { background: #e0503a; color: #fff; border-color: #e0503a; }
+
+  @media (max-width: 640px) {
+    header { padding: 12px 14px; }
+    #search-row input[type=text] { padding-left: 34px; }
+    .brand { font-size: 15px; }
+    #grid, .card-grid, #people-grid, .tile-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+    .card img, .tile-card img { height: 110px; }
+    .person-card .face-thumb { width: 84px; height: 84px; }
+    .person-card input.name-input { width: 84px; }
+  }
+</style>
+</head>
+<body>
+  <header class="glass page">
+    <div class="brand"><span class="dot"></span>BoxPick</div>
+    <div class="provider-toggle" title="Which processor runs the AI models">
+      <span class="provider-icon">&#9881;</span>
+      <select id="provider-select">
+        <option value="auto">Auto</option>
+        <option value="cpu">CPU</option>
+        <option value="gpu">GPU</option>
+      </select>
+    </div>
+    <button id="folders-btn" class="secondary">Folders</button>
+    <button id="share-app-btn" class="secondary" title="Share BoxPick with someone">&#128228; Share</button>
+    <span id="status">Initializing...</span>
+  </header>
+
+  <div id="onboarding-hint" class="glass page hidden">
+    <span>&#128075; New here? Click <strong>Folders</strong> above to add your first photo folder and start indexing.</span>
+    <button id="onboarding-hint-dismiss" class="secondary">Dismiss</button>
+  </div>
+
+  <div id="trial-banner" class="glass page hidden">
+    <span id="trial-banner-text"></span>
+    <button id="trial-banner-subscribe-btn" class="secondary">Subscribe</button>
+  </div>
+
+  <div id="tabs-wrap" class="page">
+    <div id="tabs" class="glass">
+      <button id="tab-search" class="tab-btn active">🔍 Search</button>
+      <button id="tab-people" class="tab-btn">🙂 People</button>
+      <button id="tab-places" class="tab-btn">📍 Places</button>
+      <button id="tab-documents" class="tab-btn">📄 Documents</button>
+      <button id="tab-moods" class="tab-btn">✨ Moods</button>
+      <button id="tab-onthisday" class="tab-btn">📅 On This Day</button>
+      <button id="tab-duplicates" class="tab-btn">🧬 Duplicates</button>
+    </div>
+    <button id="diagnostics-btn" class="icon-btn secondary" title="Diagnostics">&#129704;</button>
+  </div>
+
+  <div id="progress-row" class="glass page">
+    <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>
+    <span id="progress-text"></span>
+    <button id="pause-resume-btn" class="secondary">Pause</button>
+  </div>
+
+  <!-- Search tab -->
+  <div id="search-panel" class="glass page">
+    <div id="search-row">
+      <span class="search-icon">&#128269;</span>
+      <input id="query" type="text" placeholder="Search photos, people, places, moods, or document text..." autocomplete="off" />
+      <button id="filters-toggle-btn" class="secondary">Filters</button>
+    </div>
+    <div id="filters-row">
+      <label>From <input id="date-from" type="date" /></label>
+      <label>To <input id="date-to" type="date" /></label>
+      <label>Place
+        <select id="place-select">
+          <option value="">Any</option>
+        </select>
+      </label>
+      <button id="clear-filters-btn" class="secondary">Clear</button>
+    </div>
+  </div>
+
+  <!-- People tab -->
+  <div id="people-toolbar" class="glass hidden">
+    <span class="hint">Click a face to see every photo they're in. Type a name to label them -- names become searchable.</span>
+  </div>
+  <div id="people-grid" class="hidden view"></div>
+
+  <!-- Places tab -->
+  <div id="places-toolbar" class="glass hidden">
+    <span class="hint">One card per place found in your photos' GPS data. Click a place to see its photos.</span>
+  </div>
+  <div id="places-grid" class="tile-grid hidden view"></div>
+
+  <!-- Moods tab -->
+  <div id="moods-toolbar" class="glass hidden">
+    <span class="hint">Photos are auto-tagged with a mood based on their content. Click a mood to browse it.</span>
+  </div>
+  <div id="moods-grid" class="tile-grid hidden view"></div>
+
+  <!-- Documents tab -->
+  <div id="documents-toolbar" class="glass hidden">
+    <span class="hint">Screenshots, scans, and photos with readable text -- found automatically via on-device OCR. Click "All Documents" to browse everything, or make your own collection.</span>
+  </div>
+  <div id="documents-grid" class="tile-grid hidden view"></div>
+
+  <!-- On This Day tab -- feeds directly into the shared #grid below, same as Search -->
+  <div id="onthisday-toolbar" class="glass hidden">
+    <span class="hint" id="onthisday-hint">Photos taken on this day in previous years.</span>
+  </div>
+
+  <!-- Duplicates tab -->
+  <div id="duplicates-toolbar" class="glass hidden">
+    <span class="hint">Near-identical photos found by comparing image content, grouped together. The first photo in each group is the suggested keeper; sending one to the Recycle Bin never touches the others, and is always reversible from there.</span>
+  </div>
+  <div id="duplicates-view" class="hidden view"></div>
+  <div id="duplicates-empty" class="hidden" style="padding:60px 20px; text-align:center; color:var(--ink-soft); font-size:14px;">
+    <span class="empty-icon" style="font-size:30px; display:block; margin-bottom:10px; opacity:0.6;">&#10024;</span>No duplicates found -- your library looks clean.
+  </div>
+
+  <!-- Generic detail view (people/places/moods/collections click-through) -->
+  <div id="detail-header" class="glass hidden">
+    <button id="back-btn" class="secondary">&larr; Back</button>
+    <span id="detail-name"></span>
+    <span id="detail-count"></span>
+    <button id="delete-collection-btn" class="hidden">Delete collection</button>
+  </div>
+
+  <div id="grid-toolbar" class="hidden">
+    <button id="select-toggle-btn" class="secondary">Select</button>
+  </div>
+
+  <div id="bulk-bar" class="glass">
+    <span class="bulk-count" id="bulk-count">0 selected</span>
+    <select id="bulk-kind-select">
+      <option value="people">People</option>
+      <option value="places">Places</option>
+      <option value="moods">Moods</option>
+      <option value="documents">Documents</option>
+    </select>
+    <select id="bulk-collection-select">
+      <option value="__new__">+ New collection...</option>
+    </select>
+    <input id="bulk-new-name" type="text" placeholder="New collection name" class="hidden" style="max-width:160px" />
+    <button id="bulk-copy-btn" class="secondary">Copy to</button>
+    <button id="bulk-move-btn" class="secondary hidden">Move to</button>
+    <button id="bulk-remove-btn" class="secondary hidden">Remove from this collection</button>
+    <button id="bulk-share-btn" class="secondary">&#128228; Share</button>
+    <button id="bulk-cancel-btn" class="secondary">Cancel</button>
+  </div>
+
+  <div id="grid" class="view"></div>
+  <div id="empty" style="display:none"><span class="empty-icon">&#128247;</span><span id="empty-message">No results yet -- add a folder and try a search.</span></div>
+
+  <div id="name-modal-overlay">
+    <div id="name-modal">
+      <h3 id="name-modal-title">New collection</h3>
+      <input id="name-modal-input" type="text" placeholder="Collection name" autocomplete="off" />
+      <div class="modal-actions">
+        <button id="name-modal-cancel" class="secondary">Cancel</button>
+        <button id="name-modal-create">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="folders-modal-overlay">
+    <div id="folders-modal">
+      <h3>Indexed folders</h3>
+      <div id="folders-list"></div>
+      <div class="modal-actions">
+        <button id="folders-add-btn" class="secondary">+ Add folder</button>
+        <button id="folders-close-btn">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-run profile modal -- blocks the app once, on first launch only.
+       Stored locally only (config.json); there's no server to send it to
+       yet since licensing/billing isn't built. -->
+  <div id="profile-modal-overlay">
+    <div id="profile-modal">
+      <h3>Welcome to BoxPick</h3>
+      <p class="modal-sub">A couple of quick details before you get started. Stored only on this device -- BoxPick works fully offline and never uploads your photos or this info anywhere.</p>
+      <label class="modal-field">Name <input id="profile-name-input" type="text" placeholder="Your name" autocomplete="off" /></label>
+      <label class="modal-field">Email <input id="profile-email-input" type="text" placeholder="you@example.com" autocomplete="off" /></label>
+      <label class="modal-field">Phone <span class="modal-optional">(optional)</span> <input id="profile-phone-input" type="text" placeholder="Phone number" autocomplete="off" /></label>
+      <div id="profile-modal-error" class="modal-error hidden"></div>
+      <div class="modal-actions">
+        <button id="profile-modal-submit">Get started</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Paywall (trial expired / manual subscribe) -->
+  <div id="paywall-overlay">
+    <div id="paywall-card">
+      <h3 id="paywall-title">Subscribe to BoxPick</h3>
+      <p class="modal-sub" id="paywall-sub">Everything you've already indexed stays right where it is -- subscribing just unlocks new search and indexing.</p>
+      <label class="modal-field">Email <input id="paywall-email-input" type="text" placeholder="you@example.com" autocomplete="off" /></label>
+      <div id="paywall-plans">
+        <button id="paywall-monthly-btn" class="secondary">
+          <span class="paywall-plan-name">Monthly</span>
+          <span class="paywall-plan-price">$4.99/mo</span>
+        </button>
+        <button id="paywall-annual-btn">
+          <span class="paywall-plan-name">Annual <span class="paywall-save">save ~25%</span></span>
+          <span class="paywall-plan-price">$44.99/yr</span>
+        </button>
+      </div>
+      <div id="paywall-error" class="modal-error hidden"></div>
+      <div class="modal-actions">
+        <button id="paywall-activate-btn" class="secondary">Already subscribed? Activate</button>
+        <button id="paywall-close-btn" class="secondary">Not now</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Startup error overlay -- shown instead of the whole app when the
+       backend fails to start, since nothing else is usable without it. -->
+  <div id="startup-error-overlay">
+    <div id="startup-error-card">
+      <div id="startup-error-icon">&#9888;&#65039;</div>
+      <h3>BoxPick couldn't start</h3>
+      <p class="modal-sub">Something went wrong starting the background service. Sending a diagnostic report helps get this fixed -- it includes basic system info and the error below, never your photos.</p>
+      <div id="startup-error-detail"></div>
+      <div class="modal-actions">
+        <button id="startup-error-copy-btn" class="secondary">Copy report</button>
+        <button id="startup-error-email-btn" class="secondary">Email report</button>
+        <button id="startup-error-quit-btn">Quit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-app image viewer -->
+  <div id="lightbox-overlay">
+    <button id="lightbox-close-btn" title="Close (Esc)">&times;</button>
+    <button id="lightbox-prev-btn" title="Previous (&larr;)">&#10094;</button>
+    <img id="lightbox-img" src="" alt="" />
+    <button id="lightbox-next-btn" title="Next (&rarr;)">&#10095;</button>
+    <div id="lightbox-footer">
+      <span id="lightbox-caption"></span>
+      <button id="lightbox-show-btn" class="secondary">Show file location</button>
+    </div>
+  </div>
+
+  <!-- Right-click context menu -->
+  <div id="context-menu" class="hidden">
+    <button id="context-menu-show">&#128193; Show file location</button>
+  </div>
+
+  <!-- Diagnostics modal -->
+  <div id="diagnostics-modal-overlay">
+    <div id="diagnostics-modal">
+      <h3>Diagnostics</h3>
+      <div id="diagnostics-body" class="hint" style="margin-bottom:14px; white-space:pre-wrap;"></div>
+      <div class="modal-actions">
+        <button id="diagnostics-open-logs-btn" class="secondary">Open logs folder</button>
+        <button id="diagnostics-copy-btn" class="secondary">Copy diagnostic info</button>
+        <button id="diagnostics-close-btn">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

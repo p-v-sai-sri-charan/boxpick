@@ -1,0 +1,31 @@
+# Python virtual env, build artifacts, and per-machine app data are already
+# covered by backend/.gitignore; node_modules/release by electron/.gitignore.
+# This root file covers everything that crosses those boundaries.
+
+# CLIP's external-weight files (351MB + 254MB) -- GitHub hard-rejects any
+# single file over 100MB, and these are fully regenerable in ~5-10 min via
+# `scripts/export_clip_to_onnx.py` (see RUNNING.md), so there's no reason to
+# fight that limit. Everything else under backend/models/ (the small .onnx
+# graph shells, the face-detection/recognition models, the tokenizer vocab)
+# is small and has no regeneration script, so it stays committed.
+backend/models/clip_image_encoder.onnx.data
+backend/models/clip_text_encoder.onnx.data
+
+# Cloudflare Worker dev-time artifacts
+trial-service/node_modules/
+trial-service/.wrangler/
+
+# Never commit real secrets if a .env ever shows up locally
+.env
+.env.local
+*.pem
+*.key
+
+# OS/editor cruft
+.DS_Store
+Thumbs.db
+.vscode/
+*.log
+
+# Claude Code's own local session state -- not project source
+.claude/

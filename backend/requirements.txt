@@ -1,0 +1,40 @@
+# Runtime dependencies (shipped in the frozen sidecar)
+fastapi==0.115.0
+uvicorn[standard]==0.32.0
+# onnxruntime-directml on Windows (DirectML GPU execution provider, plus CPU)
+# instead of the plain onnxruntime wheel (CPU-only) -- needed for the
+# CPU/Auto/GPU provider toggle's GPU option to actually do anything on
+# Windows. macOS gets CoreML support from the standard onnxruntime wheel
+# already, so it stays on the plain package there (see the plan's per-OS EP
+# priority list in app/ml/clip_model.py). Note: as of writing, the image
+# encoder's ViT reshape ops fail on DirectML at inference time regardless of
+# this package (see clip_model.py's _run_with_fallback for the runtime
+# mitigation, and scripts/export_clip_to_onnx.py for what was tried) -- GPU
+# mode still accelerates the text encoder and degrades the image encoder to
+# CPU cleanly rather than crashing.
+onnxruntime-directml==1.24.4; sys_platform == "win32"
+onnxruntime==1.28.0; sys_platform != "win32"
+numpy==1.26.4
+pillow==10.4.0
+pillow-heif==0.18.0
+exifread==3.0.0
+reverse_geocoder==1.5.1
+scipy==1.13.1
+ftfy==6.3.1
+regex==2026.7.19
+tzdata==2026.3
+# Regular opencv-python (not -headless): rapidocr-onnxruntime hard-depends
+# on the GUI variant and the two packages conflict if both installed (same
+# cv2/ namespace) -- harmless on Windows, just a few dozen extra MB.
+opencv-python==4.10.0.84
+rapidocr-onnxruntime==1.4.4
+pyclipper==1.4.0
+Shapely==2.1.2
+six==1.17.0
+
+# Build-time only (used to export CLIP to ONNX; never bundled into the frozen app --
+# not referenced anywhere on the runtime import path, see app/ml/tokenizer.py)
+open-clip-torch==2.26.1
+torch==2.4.1
+onnx==1.16.2
+onnxsim==0.4.36

@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+import os
+import platform
+import signal
+from datetime import datetime, timezone
+
+import onnxruntime as ort
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel
+
+from app import settings as settings_module
+from app.config import LOGS_DIR
+from app.licensing import service as licensing_service
+
+router = APIRouter()
+
+
+@router.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@router.get("/system/info")
+def system_info(request: Request) -> dict:
+    engine = request.app.state.engine
+    return {
+        "active_provider": engine.active_provider,
+        "image_provider": engine.image_provider,
+        "text_provider": engine.text_provider,
+        "requested_mode": engine.requested_mode,
+        "gpu_fallback": engine.gpu_fallback,
+        "available_providers": ort.get_available_providers(),
+    }
+
+
+@router.get("/system/settings")
+def get_settings() -> dict:
+    return settings_module.load_settings()
+
+
+class ProfileRequest(BaseModel):
+    name: str
+    email: str
+    phone: str | None = None
+
+
+@router.get("/system/profile")
+def get_profile() -> dict:
+    return {"profile": settings_module.get_profile()}
+
+
+@router.post("/system/profile")
+def set_profile(body: ProfileRequest) -> dict:
+    """Collected once on first launch. Stored only in the local config.json
+    -- the app is fully offline and there is no server yet to send this to
+    (licensing/billing is deferred, see the plan's M7), so this never leaves
+    the device."""
+    name = body.name.strip()
+    email = body.email.strip()
+    phone = (body.phone or "").strip() or None
+    if not name:
+        raise HTTPException(400, "name is required")
+    if "@" not in email or "." not in email.split("@")[-1]:
+        raise HTTPException(400, "enter a valid email address")
+    profile = {
+        "name": name,
+        "email": email,
+        "phone": phone,
+        "collected_at": datetime.now(timezone.utc).isoformat(),
+    }
+    settings_module.set_profile(profile)
+    return {"profile": profile}
+
+
+@router.get("/system/diagnostics")
+def diagnostics(request: Request) -> dict:
+    engine = request.app.state.engine
+    return {
+        "active_provider": engine.active_provider,
+        "image_provider": engine.image_provider,
+        "text_provider": engine.text_provider,
+        "requested_mode": engine.requested_mode,
+        "gpu_fallback": engine.gpu_fallback,
+        "available_providers": ort.get_available_providers(),
+        "platform": platform.platform(),
+        "python_version": platform.python_version(),
+        "logs_dir": str(LOGS_DIR),
+        "license_status": licensing_service.get_status(),
+    }
+
+
+class UpdateProviderRequest(BaseModel):
+    provider_mode: str
+
+
+@router.post("/system/provider")
+def set_provider(body: UpdateProviderRequest, request: Request) -> dict:
+    """Persists the CPU/Auto/GPU preference and immediately recreates the
+    CLIP ONNX sessions with it -- no app restart needed. Only the CLIP model
+    is affected: face detection runs through OpenCV's own DNN backend (a
+    separate system from ONNX Runtime execution providers) and OCR
+    (RapidOCR) isn't wired to this setting either, both left as CPU-only
+    scope decisions for v1 rather than silently pretending to control them."""
+    if body.provider_mode not in settings_module.VALID_PROVIDER_MODES:
+        raise HTTPException(400, f"provider_mode must be one of {sorted(settings_module.VALID_PROVIDER_MODES)}")
+    settings_module.set_provider_mode(body.provider_mode)
+
+    engine = request.app.state.engine
+    try:
+        engine.load(body.provider_mode)
+    except Exception as e:
+        raise HTTPException(500, f"failed to load models with provider_mode={body.provider_mode}: {e}")
+
+    return {
+        "provider_mode": body.provider_mode,
+        "active_provider": engine.active_provider,
+        "gpu_fallback": engine.gpu_fallback,
+    }
+
+
+@router.post("/shutdown")
+def shutdown() -> dict:
+    # Signals uvicorn's own process to begin a graceful shutdown -- the
+    # mechanism the plan's Electron main process falls back from before
+    # resorting to a hard process-tree kill.
+    os.kill(os.getpid(), signal.SIGTERM)
+    return {"status": "shutting down"}
