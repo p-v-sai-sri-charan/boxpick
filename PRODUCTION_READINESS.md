@@ -28,8 +28,10 @@ Nothing today is safe against a bad edit or a lost machine.
 The installer literally cannot be produced in its current state.
 
 - [ ] **BLOCKED — No frozen backend build.** `backend/dist/boxpick-backend` doesn't exist — it's what `electron-builder` copies in as `extraResources`. Nothing has been rebuilt since the `onnxruntime` → `onnxruntime-directml` swap. A stale or missing build means `npm run dist:win` fails outright.
-- [ ] **PENDING — Never tested on a clean machine.** The single biggest risk-retirement step in the original plan (M4) — installing on a machine with no Python, no dev tools — has never actually happened. Everything so far has run against this dev environment's venv.
-- [ ] **PENDING — HEIC/iPhone photos untested in the frozen build.** Flagged as a packaging risk in the original plan — `pillow-heif`'s native binary bundling has never been verified outside the dev venv.
+- [x] **FIXED — `sqlite-vec` was missing from `requirements.txt`.** `repository.py` imports it and `pyinstaller.spec` bundles its `vec0.dll` — the spec would have failed to parse without it. Added (`sqlite-vec==0.1.9`).
+- [ ] **NEEDS YOUR ACCOUNT — Host the CLIP model files (~580 MB).** They're no longer in the installer — the app downloads them on first launch against `backend/models-manifest.json`. Upload the two `.onnx` files to Cloudflare R2 (or GitHub Releases / the VPS) and set the manifest `baseUrl`. See `MODELS.md`. Cuts the installer from ~1.2 GB to ~650 MB.
+- [ ] **PENDING — Never tested on a clean machine.** The single biggest risk-retirement step (M4) — installing on a machine with no Python, no dev tools, then letting it download models on first run — has never happened. Watch for: `onnxruntime-directml` provider DLLs (may need `collect_dynamic_libs("onnxruntime")` in the spec), `pillow_heif` / `cv2` / `sqlite_vec` native binaries, and the first-run model download UX.
+- [ ] **PENDING — HEIC/iPhone photos untested in the frozen build.** `pillow-heif`'s native binary bundling has never been verified outside the dev venv.
 
 ## 3. Code signing
 
@@ -49,9 +51,15 @@ It currently installs with Electron's default icon.
 The code is done (M7). Nothing is deployed. It's currently unrestricted by design.
 
 - [ ] **NEEDS YOUR ACCOUNT — Deploy `trial-service/`.** A Cloudflare account (free tier) and a D1 database — see `trial-service/README.md` for the exact commands.
-- [ ] **NEEDS YOUR ACCOUNT — Real Stripe account, live-mode keys.** Product + two recurring prices ($4.99/mo, $44.99/yr), webhook endpoint pointed at the deployed worker. Currently only wired against placeholder env vars.
+- [ ] **NEEDS YOUR ACCOUNT — Payment provider(s), live keys.**
+  - **Stripe** (non-India, USD): product + two recurring prices, webhook → `/stripe/webhook`.
+  - **Razorpay** (India, INR): two Subscription Plans, API keys, webhook → `/razorpay/webhook`. *Razorpay account activation (business KYC) takes 2–7 business days — start it now; recurring also needs RBI e-mandate to be enabled on the account.*
+  - Configure either or both — the worker routes India→Razorpay / rest→Stripe, or sends everyone to whichever single provider is set. Setup for each: `trial-service/BILLING.md`.
+- [ ] **NEEDS A DECISION — INR price points.** Razorpay Plan amounts are set on the Plan itself (not code). Pick India pricing (typically well below a straight USD→INR conversion). *(Test plans currently ₹299/mo · ₹2,999/yr.)*
+- [ ] **OPTIONAL — Subscription confirmation email.** Worker sends "your subscription is active" via Resend when `EMAIL_API_KEY` + `EMAIL_FROM` are set (verified sender domain needed — DNS/SPF/DKIM, takes a bit). Unset = no email sent. See `trial-service/BILLING.md`.
+- [x] **DONE — Install tracking.** First-run profile (name/email/phone) + app version + OS is pushed to the worker's `installs` table. `GET /stats` (with `ADMIN_TOKEN`) returns install / trial / subscription counts.
 - [ ] **NEEDS A DECISION — Set `LICENSING_SERVICE_URL` for the shipped build.** Not wired to a settings UI yet — it's a launch-time constant. Until it's set, every install runs fully unrestricted, on purpose. Flip it on only once the steps above are live.
-- [x] **DONE — Trial countdown, paywall, activation flow.** Built and verified end-to-end: 14-day trial, offline grace period, Stripe Checkout handoff, email-based activation. Gates only new search/indexing — nothing already indexed is ever locked.
+- [x] **DONE — Trial countdown, paywall, activation flow (Stripe + Razorpay).** Built and verified: 14-day trial, offline grace period, provider-neutral checkout handoff, email-based activation, region-aware pricing in the paywall with a currency toggle. Worker has pure-function tests (`npm test` in `trial-service/`). Gates only new search/indexing — nothing already indexed is ever locked. Still needs a real end-to-end run against test-mode keys.
 
 ## 6. Legal & support
 
@@ -74,6 +82,9 @@ Real product tradeoffs made deliberately this build — not oversights, but wort
 - **BY DESIGN — No crash telemetry.** A privacy-first call, not an accident — but it means support depends entirely on users manually sending the diagnostic report the app already builds for them.
 - **BY DESIGN — No index backup/export.** Original photos are never touched, but a disk failure loses face-naming and collections work with no recovery path beyond re-doing it. Worth documenting the manual backup location (`%APPDATA%\BoxPick\library.db`) somewhere a user will find it.
 - **BY DESIGN — GPU acceleration is partial.** DirectML works for search; the image encoder (the throughput-critical half, for indexing) falls back to CPU on every DirectML build tested — an upstream limitation, not a bug here. Safe, just slower than "GPU mode" implies on paper.
+- **DONE — Duplicate-hash backfill moved off the request path.** `DuplicateMaintenance` (`app/indexing/dup_maintenance.py`) is a daemon thread started in `create_app()`; `GET /duplicates` returns immediately with a `preparing` progress block. The `near` tier now uses a BK-tree (`app/indexing/bktree.py`) — no photo-count ceiling.
+- **PENDING — `similar` (CLIP) duplicate tier is still O(n²).** Chunked numpy matmul over every embedding pair — ~1–2 s at 50k photos, quadratic after. The `sqlite-vec` `embeddings` table already in the DB can do bounded-distance KNN instead; swap it in if anyone hits a library where the Duplicates view lags. Not blocking a launch aimed at ≤50k-photo libraries.
+- **PENDING — RAW files aren't indexed.** `config.IMAGE_EXTENSIONS` is JPEG/PNG/HEIC/HEIF/TIFF/WEBP only. Adding `.cr2/.cr3/.nef/.arw/.dng/.raf/.orf/.rw2` needs a decoder — `rawpy` (libraw) is the standard choice — plus PyInstaller bundling of the native lib and a clean-machine verify (same risk class as `pillow-heif`). The `capture` duplicate tier already computes the EXIF signature that pairs a RAW with its out-of-camera JPEG; it only needs the RAW in the library. Decide before launch whether RAW support is v1 or v1.1 — photographers are a natural early audience and will expect it.
 
 ---
 

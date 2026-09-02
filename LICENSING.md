@@ -1,10 +1,18 @@
 # Licensing & billing (M7)
 
-14-day free trial, then a Stripe subscription ($4.99/mo or $44.99/yr). This is the one part of BoxPick that isn't fully offline by design — it needs an occasional network call to check trial/subscription status. Everything else about the app (photo indexing, search, faces, etc.) stays exactly as offline as it's always been; licensing never touches photo data, filenames, or metadata — only a hashed device ID and, once you subscribe, your email.
+14-day free trial, then a subscription (monthly or annual). Payments go through
+**Stripe** for customers outside India and **Razorpay** for customers in India
+(INR), auto-selected by the licensing worker; if only one provider is
+configured, everyone uses it. This is the one part of BoxPick that isn't fully
+offline by design — it needs an occasional network call to check
+trial/subscription status. Everything else about the app (photo indexing,
+search, faces, etc.) stays exactly as offline as it's always been; licensing
+never touches photo data, filenames, or metadata — only a hashed device ID and,
+once you subscribe, your email.
 
 ## Architecture
 
-- **`trial-service/`** — a tiny Cloudflare Worker + D1 database. The only custom server BoxPick needs. It does two things: remembers when a device's trial started (so reinstalling can't reset the clock), and relays Stripe checkout/webhooks so the desktop app never holds a Stripe secret key. See `trial-service/README.md` for deployment.
+- **`trial-service/`** — a tiny Cloudflare Worker + D1 database. The only custom server BoxPick needs. It does two things: remembers when a device's trial started (so reinstalling can't reset the clock), and relays Stripe **and Razorpay** checkout/webhooks so the desktop app never holds a payment secret key. Provider selection, status normalisation and per-provider setup are in **`trial-service/BILLING.md`**; deployment in `trial-service/README.md`. The app calls provider-neutral endpoints (`/checkout {email, plan, provider?}` → `{url, provider}`, `/pricing`, `/license/status`) and never branches on which provider is in play.
 - **`backend/app/licensing/`** — the Python side. `device_id.py` (hashed per-machine fingerprint), `client.py` (HTTP calls to the worker), `service.py` (the actual status logic: trial countdown, offline grace period, the `require_active()` gate).
 - **Electron** — a dismissible trial-countdown banner, a paywall modal (Subscribe / Activate), wired to intercept the two gated actions (search, add-folder) client-side for a nicer UX than a raw 402 — the backend's own gate is the real enforcement either way.
 
@@ -18,11 +26,13 @@ Per the original plan: an expired trial with no active subscription blocks **new
 
 ## Setting it up for real
 
-1. Deploy `trial-service/` — see `trial-service/README.md` (Cloudflare account + Stripe account, both free to start in test mode).
-2. Set `LICENSING_SERVICE_URL` for the Python backend to the deployed worker's URL:
-   - Dev mode (`electron/src/main/sidecar-manager.js` spawns the backend with `...process.env` passed through) — just set it in your shell before `npm start`, or add it to a `.env`-style launch script.
-   - Packaged app — set it as a build-time default in `sidecar-manager.js`'s `resolveLaunch()` env block, or read it from a config file shipped with the installer. Not wired to a settings UI yet; that's a reasonable follow-up once you're ready to actually ship this.
+1. Deploy `trial-service/` — see `trial-service/README.md` and `trial-service/BILLING.md` (Cloudflare account + a Stripe and/or Razorpay account, all free to start in test mode).
+2. Set `LICENSING_SERVICE_URL` for the Python backend to the deployed worker's URL.
+   - **Packaged app** — baked in as `DEFAULT_LICENSING_SERVICE_URL` in `electron/src/main/sidecar-manager.js` (`https://api.getboxpick.com`, the Worker's custom domain — see `trial-service/wrangler.toml`). Update that constant if it changes. Not wired to a settings UI yet; an env var of the same name still overrides it.
+   - **Dev mode** — stays fail-open by default. Set `LICENSING_SERVICE_URL` in your shell before `npm start` to exercise the trial/paywall.
 3. That's it — the trial countdown and paywall activate themselves the next time the app starts.
+
+The worker is currently deployed in **Razorpay test mode** (`rzp_test_` keys, ₹299/mo · ₹2,999/yr test plans). Swap to live keys per `trial-service/BILLING.md` before charging real money, and keep `LICENSING_SERVICE_URL` unset in any build you don't want gated.
 
 ## Testing it yourself
 

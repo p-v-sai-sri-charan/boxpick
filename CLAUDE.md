@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 Three independently runnable pieces in this repo:
 - **`electron/`** — the desktop shell (Electron main/preload/renderer). What the user actually launches.
 - **`backend/`** — the Python "sidecar": a FastAPI server doing all indexing/ML/DB work, spawned by Electron as a child process and talked to over localhost HTTP with a per-launch bearer token.
-- **`trial-service/`** — a small Cloudflare Worker + D1 database. The only server infrastructure the product needs (trial tracking + a thin Stripe relay). Deploys independently of the other two.
+- **`trial-service/`** — a small Cloudflare Worker + D1 database. The only server infrastructure the product needs (trial tracking + a thin Stripe **and Razorpay** checkout/webhook relay — India→Razorpay/INR, rest→Stripe/USD, or the single configured provider). Provider-neutral to the app. See `trial-service/BILLING.md`. Deploys independently of the other two.
 
 Full narrative history and every design decision behind this is in **`RUNNING.md`** (dev/build/test guide, exhaustive "things worth testing yourself" notes on every non-obvious gotcha) and **`LICENSING.md`** (M7 architecture + deployment). **`PRODUCTION_READINESS.md`** is the current pre-launch checklist — read it before assuming anything here is ready to ship. Start with those three before this file if you need the *why*, not just the *what*.
 
@@ -66,7 +66,7 @@ npx wrangler dev              # local dev against a local D1 replica
 npm run deploy                # ships to Cloudflare
 npm run db:migrate:local       # or :remote -- applies schema.sql
 ```
-Needs `wrangler secret put STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PRICE_MONTHLY` / `STRIPE_PRICE_ANNUAL` before checkout/webhooks work. Full steps in `trial-service/README.md`.
+Needs `wrangler secret put` for a Stripe and/or Razorpay credential set before checkout/webhooks work (`STRIPE_SECRET_KEY` / `STRIPE_WEBHOOK_SECRET` / `STRIPE_PRICE_{MONTHLY,ANNUAL}` and/or `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` / `RAZORPAY_WEBHOOK_SECRET` / `RAZORPAY_PLAN_{MONTHLY,ANNUAL}`). `npm test` runs pure-function tests (no wrangler). Full steps in `trial-service/README.md` + `trial-service/BILLING.md`.
 
 ## Architecture
 
@@ -75,17 +75,21 @@ Electron main process (`electron/src/main/index.js`) spawns the Python backend a
 
 `resolveAppDataDir()` in `sidecar-manager.js` also handles the app's rebrand history: if a fresh (BoxPick-named) userData dir has no `library.db` but the pre-rebrand `aiphotoorg-electron` one does, it points `APP_DATA_DIR` at the legacy folder instead of orphaning the user's existing library.
 
+Before the sidecar starts, `model-manager.js::ensureModels()` runs: the two large CLIP `.onnx` files (~580 MB) are **not** in the installer — they download on first launch to `%APPDATA%/BoxPick/models/`, verified against the committed `backend/models-manifest.json` (SHA-256), with a progress overlay (`#model-setup-overlay`). The resolved dir is passed to the sidecar as `MODELS_DIR`. Dev with a full `backend/models/` skips the download. See `MODELS.md`; publish flow is `scripts/build_models_manifest.py` + upload to R2.
+
 ### Backend layout (`backend/app/`)
 - `api/` — one FastAPI router module per resource (`search.py`, `people.py`, `jobs.py`, `collections.py`, `duplicates.py`, `photos.py`, `system.py`, `licensing.py`). All registered in `main.py`'s `create_app()`.
 - `db/repository.py` — every SQL query in the app lives here as a plain function taking a `sqlite3.Connection`. No ORM. `db/schema.sql` is applied idempotently (`CREATE TABLE IF NOT EXISTS`) on every `connect()` call.
 - `ml/` — one module per model: `clip_model.py` (ONNX Runtime, semantic embeddings), `face_model.py` (OpenCV YuNet/SFace — a separate inference path from ONNX Runtime entirely), `ocr_model.py` (RapidOCR), `mood_model.py` (zero-shot CLIP classification, reuses `clip_model`'s engine), `tokenizer.py` (pure-Python CLIP BPE tokenizer — deliberately no torch/open_clip on the runtime path).
-- `indexing/` — `scanner.py` (walk + change detection), `exif.py`, `geocode.py` (offline reverse geocoding), `images.py` (decode/thumbnail/preprocess), `worker.py` (`_process_one` does the actual per-photo pipeline: embed → mood → geocode → faces → OCR), `manager.py` (`IndexingManager` owns the single background thread, pause/resume via `threading.Event`).
+- `indexing/` — `scanner.py` (walk + change detection), `exif.py` (date/GPS/camera + `_capture_signature`), `geocode.py` (offline reverse geocoding), `images.py` (decode/thumbnail/preprocess), `hashing.py` (SHA-256 + DCT pHash), `bktree.py` (Hamming BK-tree for pHash near-match), `worker.py` (`_process_one` does the actual per-photo pipeline: embed → mood → geocode → faces → OCR → dup signals), `manager.py` (`IndexingManager` owns the single background indexing thread, pause/resume via `threading.Event`), `dup_maintenance.py` (`DuplicateMaintenance` — separate daemon thread that backfills dup signals for pre-feature libraries).
 - `licensing/` — `device_id.py` (hashed per-machine fingerprint), `client.py` (HTTP calls to `trial-service/`), `service.py` (the actual trial/subscription status logic + the `require_active()` FastAPI dependency gating `/search` and `/index/start`).
-- `settings.py` — the one local `config.json` (provider mode, first-run profile, cached license state), all reads/writes go through this module.
+- `settings.py` — the one local `config.json` (provider mode, first-run profile, cached license state), all reads/writes go through this module. The first-run profile (name/email/phone) is also pushed best-effort to the licensing worker's `installs` table via `licensing/service.py::sync_install()` — for the install count and the subscription confirmation email.
 - `config.py` — every path and env-var-overridable setting (`APP_DATA_DIR`, `MODELS_DIR`, `LICENSING_SERVICE_URL`, etc.) in one place.
 
 ### Storage
 Single SQLite file (`library.db`), `PRAGMA journal_mode=WAL`. Vector search via the `sqlite-vec` extension (`embeddings` virtual table, `vec0`, float[512], brute-force KNN — fast enough at the ~100k-photo target scale, no external vector DB). Full-text OCR search via FTS5 **external-content** table (`photos_fts`, content lives in `photos.ocr_text`, not duplicated) — see Gotchas below, this table is hand-maintained (insert/delete alongside the owning row), not trigger-based.
+
+Duplicate detection (`repository.find_duplicate_groups`, `GET /duplicates`) is four independent tiers: **exact** (`photos.file_hash`, SHA-256 of file bytes), **near** (`photos.phash`, 64-bit DCT perceptual hash, Hamming <= 6, matched via a `BKTree` in `app/indexing/bktree.py`), **capture** (`photos.capture_sig`, an EXIF shutter-actuation fingerprint from `app/indexing/exif.py::_capture_signature` -- pairs RAW/JPEG/HEIC/edit renditions of one shot), **similar** (CLIP cosine >= 0.97). All three signals are computed in `worker._process_one`; for pre-existing libraries, `DuplicateMaintenance` (`app/indexing/dup_maintenance.py`) backfills them on a daemon thread started in `create_app()` -- the endpoint never blocks and reports `preparing` progress. `_migrate()` in `connect()` adds the columns/indexes to existing DBs. RAW files aren't indexed yet (no decoder). See RUNNING.md's "Duplicate detection" note for the full contract; the one remaining scaling caveat is the `similar` tier's O(n²) CLIP matmul.
 
 Every photo has a `status`: `pending | indexed | error | deleted`. Nothing is ever hard-deleted from `photos` — removing a folder or losing a file just flips status to `deleted`, which is reversible (re-scanning revives it). This soft-delete pattern plus the `pending` queue is what makes indexing resumable for free: a restart just re-queries `status='pending'`.
 
