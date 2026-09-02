@@ -228,6 +228,9 @@ async function showStartupError(message) {
     '',
     'Error:',
     message,
+    '',
+    'Background service log (tail):',
+    basics.sidecarLogTail ? basics.sidecarLogTail.trim() : '(no sidecar.log found)',
   ].join('\n');
   startupErrorDetail.textContent = report;
   startupErrorDetail.dataset.report = report;
@@ -243,8 +246,21 @@ startupErrorCopyBtn.addEventListener('click', async () => {
     alert(`Couldn't copy: ${e}`);
   }
 });
-startupErrorEmailBtn.addEventListener('click', () => {
-  window.api.sendDiagnosticReport(startupErrorDetail.dataset.report || '');
+startupErrorEmailBtn.addEventListener('click', async () => {
+  const report = startupErrorDetail.dataset.report || '';
+  const hint = document.getElementById('startup-error-hint');
+  // Clipboard is the one channel we can count on -- do it first.
+  let copied = false;
+  try { await navigator.clipboard.writeText(report); copied = true; } catch { /* not fatal */ }
+
+  let res = {};
+  try { res = await window.api.sendDiagnosticReport(report); } catch { /* handler reports via return value */ }
+
+  const email = res.supportEmail || 'hello@getboxpick.com';
+  const parts = [`Email ${email}` + (res.mailOpened ? ' (your mail app should have opened).' : '.')];
+  if (res.savedTo) parts.push(`Report saved to ${res.savedTo} — attach it.`);
+  if (copied) parts.push('It’s also on your clipboard.');
+  hint.textContent = parts.join(' ');
 });
 startupErrorQuitBtn.addEventListener('click', () => window.api.quitApp());
 

@@ -2,6 +2,9 @@ const { ipcMain, dialog, shell, app } = require('electron');
 const { spawn } = require('child_process');
 const path = require('path');
 const os = require('os');
+const fs = require('fs');
+
+const SUPPORT_EMAIL = 'hello@getboxpick.com';
 
 // Places real files on the OS clipboard (not just an image blob) so the
 // user can Ctrl+V them into Explorer, email, Slack, WhatsApp Desktop, etc.
@@ -173,20 +176,56 @@ function registerIpcHandlers(sidecar, getMainWindow) {
   // sidecar -- this is used for the startup-error report, precisely the
   // situation where the sidecar is down and can't answer /system/diagnostics
   // itself.
-  ipcMain.handle('app:basicDiagnostics', () => ({
-    appVersion: app.getVersion(),
-    electronVersion: process.versions.electron,
-    chromeVersion: process.versions.chrome,
-    nodeVersion: process.versions.node,
-    platform: `${os.type()} ${os.release()} (${process.arch})`,
-    isPackaged: app.isPackaged,
-    logsDir: path.join(sidecar.appDataDir || app.getPath('userData'), 'logs'),
-  }));
+  ipcMain.handle('app:basicDiagnostics', () => {
+    const logsDir = path.join(sidecar.appDataDir || app.getPath('userData'), 'logs');
+    let sidecarLogTail = null;
+    try {
+      const buf = fs.readFileSync(path.join(logsDir, 'sidecar.log'), 'utf-8');
+      sidecarLogTail = buf.length > 4000 ? buf.slice(-4000) : buf;
+    } catch { /* no log yet */ }
+    return {
+      appVersion: app.getVersion(),
+      electronVersion: process.versions.electron,
+      chromeVersion: process.versions.chrome,
+      nodeVersion: process.versions.node,
+      platform: `${os.type()} ${os.release()} (${process.arch})`,
+      isPackaged: app.isPackaged,
+      logsDir,
+      sidecarLogTail,
+    };
+  });
 
-  ipcMain.handle('shell:sendDiagnosticReport', (event, reportText) => {
-    const subject = encodeURIComponent('BoxPick diagnostic report');
-    const body = encodeURIComponent(reportText);
-    return shell.openExternal(`mailto:?subject=${subject}&body=${body}`);
+  // A mailto: with the whole report in the body is unreliable -- it silently
+  // does nothing when there's no default mail client, and Windows drops
+  // mailto URIs past ~2 KB (a stack trace blows through that). So: always
+  // write the report to a file the user can attach, open the logs folder,
+  // and only *then* best-effort a short mailto. The renderer also copies the
+  // text to the clipboard. Returns what actually happened.
+  ipcMain.handle('shell:sendDiagnosticReport', async (event, reportText) => {
+    const text = String(reportText || '').slice(0, 100_000);
+    const logsDir = path.join(sidecar.appDataDir || app.getPath('userData'), 'logs');
+    let savedTo = null;
+    try {
+      fs.mkdirSync(logsDir, { recursive: true });
+      savedTo = path.join(logsDir, `diagnostic-report-${Date.now()}.txt`);
+      fs.writeFileSync(savedTo, text, 'utf-8');
+    } catch { savedTo = null; }
+
+    if (savedTo) shell.showItemInFolder(savedTo);
+
+    let mailOpened = false;
+    try {
+      const subject = encodeURIComponent('BoxPick diagnostic report');
+      const body = encodeURIComponent(
+        `Please describe what happened, then attach the report file:\n${savedTo || '(see the logs folder)'}\n\n` +
+          '--- report also pasted below (may be truncated by your mail app) ---\n\n' +
+          text.slice(0, 1500)
+      );
+      await shell.openExternal(`mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`);
+      mailOpened = true;
+    } catch { mailOpened = false; }
+
+    return { savedTo, mailOpened, supportEmail: SUPPORT_EMAIL };
   });
 
   ipcMain.handle('app:quit', () => app.quit());
