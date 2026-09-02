@@ -44,16 +44,32 @@ class IndexingManager:
         self._running_event.set()
 
     def start(self, folders: list[str]) -> bool:
+        """Register + scan the given folders (enqueuing their new/changed
+        photos as `pending`), then ensure the background worker is running.
+
+        Safe to call while an indexing run is already in progress: the new
+        folders are scanned on a short-lived connection and the running
+        worker picks up the freshly-pending rows on its next batch poll
+        (`run_indexing` loops until `pending_photos` is empty). Returns True
+        if a worker is now running for this work, False only if the scan
+        itself failed.
+        """
         with self._lock:
+            scan_conn = repo.connect()
+            try:
+                for folder in folders:
+                    scan_folder(scan_conn, folder)
+            finally:
+                scan_conn.close()
+
             if self.running:
-                return False
+                # Existing run will consume the new pending rows.
+                return True
 
             self._paused = False
             self._running_event.set()
 
             conn = repo.connect()
-            for folder in folders:
-                scan_folder(conn, folder)
 
             def _run() -> None:
                 try:

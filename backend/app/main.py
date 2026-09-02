@@ -11,6 +11,7 @@ from starlette.responses import JSONResponse
 
 from app.api import collections, duplicates, jobs, licensing, people, photos, search, system
 from app.config import LOGS_DIR, ensure_app_dirs
+from app.indexing.dup_maintenance import DuplicateMaintenance
 from app.indexing.manager import IndexingManager
 from app.licensing import service as licensing_service
 from app.ml.clip_model import ClipEngine
@@ -70,6 +71,15 @@ def create_app() -> FastAPI:
     app.state.mood_classifier = mood_classifier
 
     app.state.indexing_manager = IndexingManager(engine, face_engine, ocr_engine, mood_classifier)
+
+    # Backfill duplicate-detection signals (file_hash / phash / capture_sig)
+    # for any library indexed before those columns existed -- on a background
+    # thread so it never blocks a request. No-op once caught up.
+    app.state.dup_maintenance = DuplicateMaintenance()
+    try:
+        app.state.dup_maintenance.ensure_running()
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"dup-maintenance start failed: {e}")
 
     try:
         licensing_service.sync_on_startup()

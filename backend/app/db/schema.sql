@@ -17,13 +17,26 @@ CREATE TABLE IF NOT EXISTS photos (
     error_message TEXT,
     ocr_text TEXT,
     is_document INTEGER NOT NULL DEFAULT 0,
-    mood TEXT
+    mood TEXT,
+    -- Duplicate detection signals, populated during indexing (worker
+    -- `_process_one`) and backfilled for pre-existing rows by the
+    -- DuplicateMaintenance background thread. file_hash = SHA-256 hex of the
+    -- raw file bytes; phash = 8-byte big-endian DCT perceptual hash of the
+    -- thumbnail; capture_sig = EXIF fingerprint of the shutter actuation
+    -- (camera + precise time + exposure) that groups RAW/JPEG/HEIC renditions
+    -- of one photo. See app/indexing/{hashing,exif}.py. Added via _migrate().
+    file_hash TEXT,
+    phash BLOB,
+    capture_sig TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_photos_status ON photos(status);
 CREATE INDEX IF NOT EXISTS idx_photos_date_taken ON photos(date_taken);
 CREATE INDEX IF NOT EXISTS idx_photos_is_document ON photos(is_document);
 CREATE INDEX IF NOT EXISTS idx_photos_mood ON photos(mood);
+-- idx_photos_file_hash is created in repository._migrate() instead: on a
+-- pre-column database this script runs before the ALTER TABLE that adds
+-- file_hash, so the index can't be declared here.
 
 -- External-content FTS5 index over photos.ocr_text (rowid = photos.id) --
 -- manually kept in sync (insert/delete alongside the owning photos row,

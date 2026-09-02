@@ -9,6 +9,7 @@ from typing import Iterable
 
 import numpy as np
 import sqlite_vec
+from PIL import Image
 
 _BARE_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -24,6 +25,8 @@ def _end_of_day_exclusive(date_to: str) -> str:
     return date_to
 
 from app.config import DB_PATH
+from app.indexing import exif, hashing
+from app.indexing.bktree import BKTree
 
 _SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 
@@ -44,7 +47,29 @@ def connect() -> sqlite3.Connection:
     conn.enable_load_extension(False)
     conn.row_factory = sqlite3.Row
     conn.executescript(_SCHEMA_PATH.read_text())
+    _migrate(conn)
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Additive-only schema migrations for databases created before a column
+    existed. `CREATE TABLE IF NOT EXISTS` in schema.sql never alters an
+    existing table, so new `photos` columns are added here. Safe to run on
+    every connect(): each step checks first."""
+    photo_cols = {r["name"] for r in conn.execute("PRAGMA table_info(photos)")}
+    if "file_hash" not in photo_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN file_hash TEXT")
+    if "phash" not in photo_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN phash BLOB")
+    if "capture_sig" not in photo_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN capture_sig TEXT")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_photos_file_hash ON photos(file_hash)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_photos_capture_sig ON photos(capture_sig)"
+    )
+    conn.commit()
 
 
 def upsert_pending_photo(conn: sqlite3.Connection, path: str, size: int, mtime: float) -> int:
@@ -104,6 +129,9 @@ def mark_indexed(
     ocr_text: str = "",
     is_document: bool = False,
     mood: str | None = None,
+    file_hash: str | None = None,
+    phash: int | None = None,
+    capture_sig: str | None = None,
 ) -> None:
     # External-content FTS5 table (see schema.sql): DELETE must run BEFORE
     # photos.ocr_text is overwritten, not after -- for an external-content
@@ -133,10 +161,12 @@ def mark_indexed(
     conn.execute(
         """UPDATE photos SET width = ?, height = ?, date_taken = ?, gps_lat = ?, gps_lon = ?,
            place_name = ?, thumbnail_path = ?, indexed_at = ?, status = 'indexed', error_message = NULL,
-           ocr_text = ?, is_document = ?, mood = ?
+           ocr_text = ?, is_document = ?, mood = ?, file_hash = ?, phash = ?, capture_sig = ?
            WHERE id = ?""",
         (width, height, date_taken, gps_lat, gps_lon, place_name, thumbnail_path,
-         datetime.now(timezone.utc).isoformat(), ocr_text or None, int(is_document), mood, photo_id),
+         datetime.now(timezone.utc).isoformat(), ocr_text or None, int(is_document), mood,
+         file_hash, hashing.phash_to_blob(phash) if phash is not None else None,
+         capture_sig, photo_id),
     )
     if ocr_text:
         conn.execute("INSERT INTO photos_fts (rowid, ocr_text) VALUES (?, ?)", (photo_id, ocr_text))
@@ -310,11 +340,61 @@ def list_documents(conn: sqlite3.Connection) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+_FTS_TOKEN_RE = re.compile(r"\w+", re.UNICODE)
+
+# Colloquial <-> formal spellings for common documents: the OCR text carries
+# the formal wording printed on the document ("AADHAAR", "PERMANENT ACCOUNT
+# NUMBER"), people search the everyday term ("aadhar card", "pan"). Each key
+# is matched case-insensitively as a whole word; its values are added to the
+# MATCH expression so either spelling finds the document. Multi-word values
+# become quoted phrases.
+_FTS_ALIASES = {
+    "aadhar": ("aadhaar", "uidai"),
+    "aadhaar": ("aadhar", "uidai"),
+    "pan": ("permanent account number",),
+    "gst": ("gstin",),
+    "gstin": ("gst",),
+    "voterid": ("epic", "elector"),
+    "license": ("licence",),
+    "licence": ("license",),
+}
+
+
+def _build_fts_query(query: str) -> str | None:
+    """Turn free-text into an FTS5 MATCH expression.
+
+    Each word becomes a **prefix** term (`"invoic"*` matches "invoice") and
+    the terms are OR-ed, so "electricity bill" surfaces any document
+    mentioning either word -- bm25 `rank` still floats documents matching
+    more terms to the top. Known document aliases (see `_FTS_ALIASES`) are
+    expanded in. Every term is quoted so hyphens / quotes / literal
+    AND/OR/NOT in user input can't be parsed as FTS5 operators. Returns None
+    when there's nothing to search on.
+    """
+    tokens = [t for t in _FTS_TOKEN_RE.findall(query.lower()) if len(t) >= 2]
+    if not tokens:
+        return None
+
+    parts: list[str] = []
+    for t in tokens:
+        t = t.replace('"', "")
+        parts.append(f'"{t}"*')
+        for alias in _FTS_ALIASES.get(t, ()):  # noqa: B905 -- alias is trusted
+            alias = alias.replace('"', "")
+            parts.append(f'"{alias}"*' if " " not in alias else f'"{alias}"')
+
+    # dedupe, preserve order
+    seen: set[str] = set()
+    ordered = [p for p in parts if not (p in seen or seen.add(p))]
+    return " OR ".join(ordered)
+
+
 def search_documents(conn: sqlite3.Connection, query: str, limit: int = 40) -> list[dict]:
-    """FTS5 full-text search over OCR'd document/screenshot text. The query
-    is wrapped as a quoted phrase so arbitrary user input (hyphens, quotes,
-    words like AND/OR/NOT) can't be parsed as FTS5 query-syntax operators."""
-    fts_query = '"' + query.replace('"', '""') + '"'
+    """FTS5 full-text search over OCR'd document/screenshot text -- prefix +
+    OR matching per word (see _build_fts_query)."""
+    fts_query = _build_fts_query(query)
+    if fts_query is None:
+        return []
     rows = conn.execute(
         """SELECT p.id AS photo_id, p.path, p.date_taken, p.place_name, p.thumbnail_path,
                   substr(p.ocr_text, 1, 160) AS text_snippet
@@ -584,29 +664,16 @@ def soft_delete_photo(conn: sqlite3.Connection, photo_id: int) -> bool:
     return True
 
 
-# Near-duplicate similarity threshold on L2-normalized CLIP embeddings (dot
-# product == cosine similarity). 0.97 catches re-saves/re-crops/near-identical
-# burst shots without flagging merely-similar-looking distinct photos.
+# CLIP cosine-similarity threshold for the "similar" tier (L2-normalized
+# embeddings -> dot product == cosine). 0.97 catches burst frames / same-scene
+# reshoots without flagging merely-similar distinct photos.
 DUPLICATE_SIMILARITY_THRESHOLD = 0.97
+# Max Hamming distance (of 64 bits) for two pHashes to count as the same image
+# re-encoded/resized. 6 is the usual sweet spot; 0 == byte-identical pixels.
+PHASH_MAX_DISTANCE = 6
 
 
-def find_duplicate_groups(conn: sqlite3.Connection, threshold: float = DUPLICATE_SIMILARITY_THRESHOLD) -> list[list[dict]]:
-    """Brute-force chunked cosine-similarity clustering over every indexed
-    embedding -- fine up to the tens of thousands of photos (numpy BLAS
-    matmul in chunks, not a per-row SQL KNN call, which would be far too slow
-    at this row count). Beyond that a real ANN index would be needed; not
-    worth the complexity for a v1 personal-library-scale feature."""
-    rows = conn.execute(
-        """SELECT p.id AS photo_id, p.path, p.thumbnail_path, p.date_taken, e.embedding
-           FROM embeddings e JOIN photos p ON p.id = e.photo_id
-           WHERE p.status = 'indexed'"""
-    ).fetchall()
-    n = len(rows)
-    if n < 2:
-        return []
-
-    vecs = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
-
+def _union_find(n: int):
     parent = list(range(n))
 
     def find(x: int) -> int:
@@ -620,33 +687,293 @@ def find_duplicate_groups(conn: sqlite3.Connection, threshold: float = DUPLICATE
         if ra != rb:
             parent[ra] = rb
 
-    CHUNK = 512
-    for start in range(0, n, CHUNK):
-        end = min(start + CHUNK, n)
-        sims = vecs[start:end] @ vecs.T  # (chunk, n) cosine similarity
-        for local_i in range(end - start):
-            i = start + local_i
-            matches = np.where(sims[local_i, i + 1:] >= threshold)[0] + (i + 1)
-            for j in matches:
-                union(i, int(j))
+    return find, union
 
+
+def _clusters_from_pairs(n: int, pairs: list[tuple[int, int]]) -> list[list[int]]:
+    find, union = _union_find(n)
+    for a, b in pairs:
+        union(a, b)
     groups: dict[int, list[int]] = {}
-    for idx in range(n):
-        root = find(idx)
-        groups.setdefault(root, []).append(idx)
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    return [g for g in groups.values() if len(g) >= 2]
 
-    result = []
-    for idx_group in groups.values():
-        if len(idx_group) < 2:
-            continue
-        photos = []
-        for i in idx_group:
-            photo = dict(rows[i])
-            photo.pop("embedding", None)
-            photos.append(photo)
-        photos.sort(key=lambda p: (p["date_taken"] or "", p["photo_id"]))
-        result.append(photos)
-    result.sort(key=lambda g: -len(g))
+
+_ORIGINAL_UNLIKELY_HINTS = ("screenshot", "screen shot", "screen_shot", "whatsapp", "-edited", "_edited", "(copy)", " copy.")
+
+
+def _pick_keeper(photos: list[dict]) -> None:
+    """Set `keep` (bool) on exactly one photo in the group and `keep_reason`
+    on it. Favours the copy most likely to be the untouched original:
+    real capture date, GPS, highest resolution, largest file; penalises
+    screenshots / chat-app re-saves / obvious edited copies."""
+    best_i, best_score = 0, None
+    for i, p in enumerate(photos):
+        name = (p.get("path") or "").lower()
+        mp = ((p.get("width") or 0) * (p.get("height") or 0)) / 1_000_000
+        score = mp + (p.get("size") or 0) / 20_000_000
+        if p.get("date_taken"):
+            score += 3
+        if p.get("gps_lat") is not None:
+            score += 1.5
+        if any(h in name for h in _ORIGINAL_UNLIKELY_HINTS):
+            score -= 4
+        if best_score is None or score > best_score:
+            best_i, best_score = i, score
+
+    for i, p in enumerate(photos):
+        p["keep"] = i == best_i
+
+    kp = photos[best_i]
+    bits = []
+    if kp.get("width") and kp.get("height"):
+        bits.append(f"{kp['width']}×{kp['height']}")
+    if kp.get("date_taken"):
+        bits.append("capture date")
+    if kp.get("gps_lat") is not None:
+        bits.append("GPS")
+    kp["keep_reason"] = "Suggested keeper" + (f" · {', '.join(bits)}" if bits else "")
+
+
+def _group_payload(rows: list[sqlite3.Row], idxs: list[int]) -> list[dict]:
+    photos = []
+    for i in idxs:
+        photos.append({
+            k: rows[i][k] for k in rows[i].keys()
+            if k not in ("embedding", "phash", "capture_sig")
+        })
+    _pick_keeper(photos)
+    photos.sort(key=lambda p: (0 if p["keep"] else 1, p.get("date_taken") or "", p["photo_id"]))
+    return photos
+
+
+def count_pending_duplicate_signals(conn: sqlite3.Connection) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM photos WHERE status = 'indexed' "
+        "AND (file_hash IS NULL OR phash IS NULL OR capture_sig IS NULL)"
+    ).fetchone()[0]
+
+
+def backfill_duplicate_signals(
+    conn: sqlite3.Connection,
+    *,
+    limit: int | None = None,
+    should_continue=None,
+    on_progress=None,
+) -> int:
+    """Fill file_hash / phash / capture_sig for indexed rows that predate
+    those columns. file_hash + capture_sig are read from the original file;
+    phash from the saved thumbnail (fast, and identical to the worker's live
+    path). Missing files are skipped. Commits every 200 rows so progress
+    survives a mid-run stop. `should_continue()` (if given) is polled each
+    row -- return False to abort cleanly. Returns rows updated.
+
+    Runs on the DuplicateMaintenance background thread, not on the request
+    path -- see app/indexing/dup_maintenance.py.
+    """
+    query = (
+        "SELECT id, path, thumbnail_path FROM photos WHERE status = 'indexed' "
+        "AND (file_hash IS NULL OR phash IS NULL OR capture_sig IS NULL)"
+    )
+    if limit:
+        query += f" LIMIT {int(limit)}"
+
+    rows = conn.execute(query).fetchall()
+    updated = 0
+    for n, row in enumerate(rows):
+        if should_continue is not None and not should_continue():
+            break
+
+        file_hash = None
+        phash_blob = None
+        capture_sig = ""  # '' == computed, no EXIF signature (distinct from NULL == not yet computed)
+        original = row["path"]
+        try:
+            if Path(original).is_file():
+                file_hash = hashing.file_sha256(original)
+                capture_sig = exif.extract(original)["capture_sig"] or ""
+        except OSError:
+            pass
+        try:
+            tp = row["thumbnail_path"]
+            if tp and Path(tp).is_file():
+                with Image.open(tp) as thumb:
+                    phash_blob = hashing.phash_to_blob(hashing.perceptual_hash(thumb))
+        except (OSError, ValueError):
+            pass
+
+        conn.execute(
+            "UPDATE photos SET file_hash = COALESCE(?, file_hash), "
+            "phash = COALESCE(?, phash), "
+            "capture_sig = COALESCE(capture_sig, ?) WHERE id = ?",
+            (file_hash, phash_blob, capture_sig, row["id"]),
+        )
+        updated += 1
+        if updated % 200 == 0:
+            conn.commit()
+            if on_progress is not None:
+                on_progress(n + 1, len(rows))
+
+    conn.commit()
+    if on_progress is not None:
+        on_progress(len(rows), len(rows))
+    return updated
+
+
+_TIERS = ("exact", "near", "capture", "similar")
+
+
+def find_duplicate_groups(
+    conn: sqlite3.Connection,
+    *,
+    similarity_threshold: float = DUPLICATE_SIMILARITY_THRESHOLD,
+    phash_max_distance: int = PHASH_MAX_DISTANCE,
+) -> dict:
+    """Four independent duplicate tiers, strongest first:
+
+      exact    -- identical SHA-256 file_hash (byte-for-byte copies)
+      near     -- pHash within `phash_max_distance` bits (same image,
+                  re-encoded / resized / metadata-stripped)
+      capture  -- identical EXIF capture_sig: same camera + precise timestamp
+                  + exposure settings, i.e. the same shutter press rendered
+                  to different files (RAW/JPEG, HEIC/JPEG, a heavy edit that
+                  kept EXIF) even when the pixels differ enough that pHash
+                  misses them
+      similar  -- CLIP cosine >= threshold (burst frames, same scene)
+
+    Byte-identical copies are collapsed to one representative in the weaker
+    tiers (they're already actionable in `exact`), so the original shows up
+    next to its variants without the exact-copy noise. A photo appears in
+    exactly one tier; a cluster that collapses below 2 distinct files
+    disappears from that tier.
+
+    Returns {exact, near, capture, similar,
+             stats:{groups, photos, reclaimable_bytes}}.
+    """
+    rows = conn.execute(
+        """SELECT p.id AS photo_id, p.path, p.thumbnail_path, p.date_taken,
+                  p.width, p.height, p.size, p.gps_lat, p.file_hash, p.phash,
+                  p.capture_sig, e.embedding
+           FROM photos p
+           LEFT JOIN embeddings e ON e.photo_id = p.id
+           WHERE p.status = 'indexed'"""
+    ).fetchall()
+    n = len(rows)
+    empty = {t: [] for t in _TIERS}
+    empty["stats"] = {"groups": 0, "photos": 0, "reclaimable_bytes": 0}
+    if n < 2:
+        return empty
+
+    claimed: set[int] = set()
+
+    def collapse_identical(idxs: list[int]) -> list[int]:
+        """One representative per distinct file_hash; hash-less rows each kept."""
+        out: list[int] = []
+        seen: set[str] = set()
+        for i in idxs:
+            fh = rows[i]["file_hash"]
+            if fh and fh in seen:
+                continue
+            if fh:
+                seen.add(fh)
+            out.append(i)
+        return out
+
+    def register(cluster: list[int], *, drop_claimed: bool = True) -> list[int] | None:
+        """Collapse byte-identical copies to one representative; optionally
+        drop members already shown in a stronger tier. Keep only if >=2
+        distinct files remain, and claim the *whole* original cluster so
+        weaker tiers don't re-surface any of it.
+
+        `near` passes drop_claimed=False: an exact-dup group's members share a
+        file_hash so they collapse to a single representative anyway, and we
+        *want* that representative shown next to the resized/re-saved variant."""
+        members = sorted(cluster)
+        if drop_claimed:
+            members = [i for i in members if i not in claimed]
+        reps = collapse_identical(members)
+        if len(reps) < 2:
+            return None
+        claimed.update(cluster)
+        return reps
+
+    # ---- exact: file_hash equality --------------------------------------
+    by_hash: dict[str, list[int]] = {}
+    for i, r in enumerate(rows):
+        if r["file_hash"]:
+            by_hash.setdefault(r["file_hash"], []).append(i)
+    exact_groups = [sorted(g) for g in by_hash.values() if len(g) >= 2]
+    for g in exact_groups:
+        claimed.update(g)
+
+    # ---- near: pHash Hamming distance via BK-tree ----------------------
+    tree = BKTree()
+    for i in range(n):
+        if rows[i]["phash"] is not None:
+            tree.add(hashing.phash_from_blob(rows[i]["phash"]), i)
+    near_pairs: list[tuple[int, int]] = []
+    if phash_max_distance >= 0:
+        for i in range(n):
+            if rows[i]["phash"] is None:
+                continue
+            h = hashing.phash_from_blob(rows[i]["phash"])
+            for j, _dist in tree.query(h, phash_max_distance):
+                if j > i:
+                    near_pairs.append((i, j))
+    near_groups = [
+        g for g in (register(c, drop_claimed=False)
+                    for c in _clusters_from_pairs(n, near_pairs)) if g
+    ]
+
+    # ---- capture: identical EXIF shutter-actuation signature ----------
+    by_sig: dict[str, list[int]] = {}
+    for i, r in enumerate(rows):
+        if r["capture_sig"]:  # '' and NULL both mean "no signature"
+            by_sig.setdefault(r["capture_sig"], []).append(i)
+    capture_groups = [g for g in (register(sorted(c)) for c in by_sig.values() if len(c) >= 2) if g]
+
+    # ---- similar: CLIP cosine ---------------------------------------
+    emb_idx = [i for i in range(n) if rows[i]["embedding"] is not None]
+    similar_groups: list[list[int]] = []
+    if len(emb_idx) >= 2:
+        vecs = np.stack([np.frombuffer(rows[i]["embedding"], dtype=np.float32) for i in emb_idx])
+        sim_pairs: list[tuple[int, int]] = []
+        CHUNK = 512
+        m = len(emb_idx)
+        for start in range(0, m, CHUNK):
+            end = min(start + CHUNK, m)
+            sims = vecs[start:end] @ vecs.T
+            for local_i in range(end - start):
+                i = start + local_i
+                for j in np.where(sims[local_i, i + 1:] >= similarity_threshold)[0] + (i + 1):
+                    sim_pairs.append((emb_idx[i], emb_idx[int(j)]))
+        similar_groups = [g for g in (register(c) for c in _clusters_from_pairs(n, sim_pairs)) if g]
+
+    def build(groups: list[list[int]]) -> list[list[dict]]:
+        out = [_group_payload(rows, g) for g in groups]
+        out.sort(key=lambda grp: -len(grp))
+        return out
+
+    result = {
+        "exact": build(exact_groups),
+        "near": build(near_groups),
+        "capture": build(capture_groups),
+        "similar": build(similar_groups),
+    }
+
+    reclaimable = 0
+    total_photos = 0
+    for tier in _TIERS:
+        for grp in result[tier]:
+            total_photos += len(grp)
+            reclaimable += sum((p.get("size") or 0) for p in grp if not p.get("keep"))
+
+    result["stats"] = {
+        "groups": sum(len(result[t]) for t in _TIERS),
+        "photos": total_photos,
+        "reclaimable_bytes": reclaimable,
+    }
     return result
 
 

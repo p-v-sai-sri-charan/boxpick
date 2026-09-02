@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sqlite3
 import sys
+import time
 from pathlib import Path
 
 import cv2
@@ -9,7 +10,7 @@ import numpy as np
 
 from app.config import INDEX_BATCH_SIZE, THUMBNAILS_DIR, ensure_app_dirs
 from app.db import repository as repo
-from app.indexing import exif, geocode, images, scanner
+from app.indexing import exif, geocode, hashing, images, scanner
 from app.ml.clip_model import ClipEngine
 from app.ml.face_model import FaceEngine
 from app.ml.mood_model import MoodClassifier
@@ -64,6 +65,12 @@ def _process_one(
     tensor = images.clip_preprocess(img)
     bgr = images.to_bgr(img)
 
+    # Duplicate-detection signals. pHash is taken from `thumb` (not the
+    # full-res image) so it matches what `repository.backfill_duplicate_hashes`
+    # computes from the saved thumbnail for pre-existing rows.
+    file_hash = hashing.file_sha256(path)
+    phash = hashing.perceptual_hash(thumb)
+
     # Keyed by the stable DB id (not Python's hash(), which is randomized
     # per-process) so re-processing the same photo overwrites its old
     # thumbnail instead of leaking a new file under a new name each run.
@@ -94,6 +101,9 @@ def _process_one(
         "ocr_text": ocr_text,
         "is_document": is_document(ocr_region_count),
         "mood": mood,
+        "file_hash": file_hash,
+        "phash": phash,
+        "capture_sig": meta["capture_sig"],
     }
 
 
@@ -116,7 +126,15 @@ def run_indexing(
             running_event.wait()
         batch = repo.pending_photos(conn, INDEX_BATCH_SIZE)
         if not batch:
-            break
+            # Grace re-poll: a folder added via IndexingManager.start() right
+            # as the queue drained enqueues new pending rows on another
+            # connection. Give that commit a moment to land before deciding
+            # the run is finished, so newly-added folders aren't stranded
+            # until the next start() call.
+            time.sleep(0.5)
+            batch = repo.pending_photos(conn, INDEX_BATCH_SIZE)
+            if not batch:
+                break
         for row in batch:
             try:
                 result = _process_one(engine, face_engine, ocr_engine, mood_classifier, conn, row["id"], row["path"])

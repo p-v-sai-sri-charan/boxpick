@@ -15,6 +15,10 @@ uvicorn[standard]==0.32.0
 onnxruntime-directml==1.24.4; sys_platform == "win32"
 onnxruntime==1.28.0; sys_platform != "win32"
 numpy==1.26.4
+# sqlite-vec: the vector-search SQLite extension (loaded in db/repository.py's
+# connect()). Ships the native extension binary in its wheel -- PyInstaller
+# needs a hook / --collect-binaries for it in the frozen build.
+sqlite-vec==0.1.9
 pillow==10.4.0
 pillow-heif==0.18.0
 exifread==3.0.0
