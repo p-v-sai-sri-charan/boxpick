@@ -59,4 +59,7 @@ contextBridge.exposeInMainWorld('api', {
   onModelsProgress: (callback) => {
     ipcRenderer.on('models:progress', (_event, p) => callback(p));
   },
+  onUpdateReady: (callback) => {
+    ipcRenderer.on('app:updateReady', (_event, info) => callback(info));
+  },
 });

@@ -25,6 +25,12 @@ trial-service/.dev.vars.*
 *.pem
 *.key
 
+# Built installers / update artifacts -- these live in R2, never git
+*.exe
+*.blockmap
+BoxPick-Setup-*
+latest*.yml
+
 # OS/editor cruft
 .DS_Store
 Thumbs.db

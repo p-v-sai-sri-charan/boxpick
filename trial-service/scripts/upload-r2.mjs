@@ -14,8 +14,13 @@ import path from 'node:path';
 // bucket's key; the served URL is <custom-domain>/<basename>.
 //
 // Examples:
-//   node scripts/upload-r2.mjs boxpick-models ../electron/release/BoxPick-Setup-0.1.0.exe
+//   # a new app release -- push all three so auto-update works:
+//   node scripts/upload-r2.mjs boxpick-models ../electron/release/BoxPick-Setup-0.1.0.exe ../electron/release/BoxPick-Setup-0.1.0.exe.blockmap ../electron/release/latest.yml
+//   # the CLIP models:
 //   node scripts/upload-r2.mjs boxpick-models ../backend/models/clip_image_encoder.onnx ../backend/models/clip_text_encoder.onnx
+//
+// latest.yml is uploaded with `Cache-Control: no-cache` so clients always see
+// a new release immediately; still worth a cache purge on that one URL.
 
 const ACCOUNT = '78856c66f94f1fc1006f9ba93f2eebfc';
 const [KEY, SECRET] = [process.env.R2_KEY, process.env.R2_SECRET];
@@ -37,19 +42,24 @@ const CONTENT_TYPE = {
   '.onnx': 'application/octet-stream',
   '.json': 'application/json',
   '.zip': 'application/zip',
+  '.yml': 'text/yaml',
+  '.blockmap': 'application/octet-stream',
 };
 
 for (const rel of files) {
   const file = path.resolve(rel);
   const key = path.basename(file);
   const size = statSync(file).size;
+  const ext = path.extname(file).toLowerCase();
   const up = new Upload({
     client: s3,
     params: {
       Bucket: bucket,
       Key: key,
       Body: createReadStream(file),
-      ContentType: CONTENT_TYPE[path.extname(file).toLowerCase()] || 'application/octet-stream',
+      ContentType: CONTENT_TYPE[ext] || 'application/octet-stream',
+      // The update manifest must never be served stale.
+      CacheControl: ext === '.yml' ? 'no-cache, max-age=0' : undefined,
     },
   });
   up.on('httpUploadProgress', (p) =>

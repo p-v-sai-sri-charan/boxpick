@@ -77,6 +77,8 @@ Electron main process (`electron/src/main/index.js`) spawns the Python backend a
 
 Before the sidecar starts, `model-manager.js::ensureModels()` runs: the two large CLIP `.onnx` files (~580 MB) are **not** in the installer — they download on first launch to `%APPDATA%/BoxPick/models/`, verified against the committed `backend/models-manifest.json` (SHA-256), with a progress overlay (`#model-setup-overlay`). The resolved dir is passed to the sidecar as `MODELS_DIR`. Dev with a full `backend/models/` skips the download. See `MODELS.md`; publish flow is `scripts/build_models_manifest.py` + upload to R2.
 
+Auto-update is live: `electron-updater` with `publish: generic` → `downloads.getboxpick.com` (the R2 bucket `boxpick-models`, which serves both the models via `models.getboxpick.com` and the installer + `latest.yml` via `downloads.getboxpick.com`). `maybeCheckForUpdates()` in `src/main/index.js` runs on launch; a newer build downloads in the background and installs on quit. Each release must bump `electron/package.json` `version` and upload `.exe` + `.exe.blockmap` + `latest.yml` (use `trial-service/scripts/upload-r2.mjs`). See RUNNING.md § "Shipping a release".
+
 ### Backend layout (`backend/app/`)
 - `api/` — one FastAPI router module per resource (`search.py`, `people.py`, `jobs.py`, `collections.py`, `duplicates.py`, `photos.py`, `system.py`, `licensing.py`). All registered in `main.py`'s `create_app()`.
 - `db/repository.py` — every SQL query in the app lives here as a plain function taking a `sqlite3.Connection`. No ORM. `db/schema.sql` is applied idempotently (`CREATE TABLE IF NOT EXISTS`) on every `connect()` call.
@@ -114,4 +116,4 @@ Every photo has a `status`: `pending | indexed | error | deleted`. Nothing is ev
 
 ## Current state
 
-Git-initialized, M1–M7 all built and manually verified. **Nothing is production-deployed** — no code signing, no PyInstaller build present right now, no live Stripe/Cloudflare account behind `trial-service/`, no download page. See `PRODUCTION_READINESS.md` for the full gap list and deploy order before doing anything release-shaped.
+Git-initialized, M1–M7 all built and manually verified. Soft-launch infra is live: `trial-service/` deployed to `api.getboxpick.com` (Razorpay **test** mode), landing page on `getboxpick.com`, unsigned installer + auto-update feed on `downloads.getboxpick.com`. Still open before a real launch: **code signing** (unsigned → SmartScreen warning), **live payment keys**, privacy policy / ToS. See `PRODUCTION_READINESS.md` for the full gap list.

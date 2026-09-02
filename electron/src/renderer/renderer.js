@@ -270,6 +270,11 @@ window.api.onModelsProgress((p) => {
       : `${fmtMB(p.receivedBytes)} of ${fmtMB(p.totalBytes)}  ·  ${pct}%`;
 });
 
+window.api.onUpdateReady((info) => {
+  const v = info && info.version ? ` (v${info.version})` : '';
+  setStatus(`Update downloaded${v} — it installs the next time you restart BoxPick.`);
+});
+
 window.api.onSidecarStatus((state, message) => {
   if (state === 'starting') setStatus('Initializing...');
   if (state === 'ready' || state === 'error') {

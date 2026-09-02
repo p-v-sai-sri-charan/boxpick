@@ -53,10 +53,18 @@ function maybeCheckForUpdates() {
     logger.log(`electron-updater unavailable: ${e}`);
     return;
   }
-  // No publish target (GitHub Releases / S3 / generic server) is configured
-  // yet in electron-builder.yml -- this stays a harmless no-op (rejects
-  // quietly) until one is. Wired up now so turning it on later is just
-  // adding a `publish:` block, not new code.
+  // Feed: electron-builder.yml `publish: generic` -> downloads.getboxpick.com.
+  // Downloads a newer version in the background and installs it on the next
+  // quit (autoInstallOnAppQuit, the default). The user just restarts.
+  autoUpdater.logger = { info: (m) => logger.log(`updater: ${m}`), warn: (m) => logger.log(`updater warn: ${m}`), error: (m) => logger.log(`updater error: ${m}`), debug: () => {} };
+  autoUpdater.on('update-available', (i) => logger.log(`update available: ${i && i.version}`));
+  autoUpdater.on('update-not-available', () => logger.log('no update available'));
+  autoUpdater.on('update-downloaded', (i) => {
+    logger.log(`update downloaded: ${i && i.version} -- will install on quit`);
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app:updateReady', { version: i && i.version });
+    }
+  });
   autoUpdater.checkForUpdatesAndNotify().catch((e) => {
     logger.log(`update check skipped: ${e}`);
   });

@@ -74,7 +74,7 @@ You're about to collect emails and charge a card. This isn't optional once that'
 There's nowhere to send someone who wants to download this yet.
 
 - [ ] **BLOCKED — No download page.** A GitHub Releases page is the fastest zero-cost option; a simple landing page is the more credible one. Either way, "Share App"'s mailto invite currently has nowhere real to point people.
-- [ ] **NEEDS A DECISION — Auto-update publish target.** `electron-updater` is wired (`main.js`) but inert — add a `publish:` block to `electron-builder.yml` once you know where builds live. Without it, every future fix means asking users to manually reinstall.
+- [x] **DONE — Auto-update.** `electron-updater` is wired (`src/main/index.js`) with `publish: generic` → `https://downloads.getboxpick.com` (the same R2 bucket that already serves the installer). `npm run dist:win` emits `latest.yml` + `.exe.blockmap` next to the installer; upload all three with `trial-service/scripts/upload-r2.mjs`. On launch the app checks `latest.yml`, downloads a newer build in the background, and installs it on the next quit — the user just restarts. No code signing needed (sha512 integrity check). A "Update downloaded — restart to apply" status message shows when it's staged. **Every release must bump `version` in `electron/package.json`** or the feed won't advertise it.
 
 ## 8. Not blocking, worth knowing
 

@@ -123,6 +123,24 @@ Output lands in `electron/release/BoxPick-Setup-<version>.exe` (~650 MB — the 
 
 Note: if this is your first `dist:win` on this machine, electron-builder downloads a tooling archive that needs Windows Developer Mode on (Settings → Privacy & security → For developers → Developer Mode) or an elevated shell — otherwise it fails with a symlink-permission error.
 
+### Shipping a release (auto-update)
+
+`electron-builder.yml` has `publish: generic` → `https://downloads.getboxpick.com`.
+Each release:
+
+1. **Bump `version` in `electron/package.json`** (auto-update compares versions — same version = no update offered).
+2. `npm run dist:win` → produces `BoxPick-Setup-<version>.exe`, `BoxPick-Setup-<version>.exe.blockmap`, and `latest.yml` in `electron/release/`.
+3. Upload all three to R2:
+   ```powershell
+   $env:R2_KEY = "..."; $env:R2_SECRET = "..."   # R2 API token, Object Read & Write
+   cd ..\trial-service
+   node scripts/upload-r2.mjs boxpick-models ../electron/release/BoxPick-Setup-<version>.exe ../electron/release/BoxPick-Setup-<version>.exe.blockmap ../electron/release/latest.yml
+   ```
+4. Purge the Cloudflare cache for `https://downloads.getboxpick.com/latest.yml`.
+5. Update `landing/_redirects` if the installer filename changed (version in the path).
+
+Installed apps check `latest.yml` on every launch, download a newer build in the background, and install it on the next quit. Works unsigned — integrity is the sha512 in `latest.yml`, not an Authenticode signature.
+
 ## Things worth testing yourself
 
 - **Resumability**: start indexing a large folder, close the app (or kill `boxpick-backend.exe`/the uvicorn process) partway through, reopen — it should pick up exactly where it left off, not restart or duplicate.

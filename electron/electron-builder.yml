@@ -12,6 +12,19 @@ files:
   - src/**/*
   - package.json
 
+# Auto-update feed. `npm run dist:win` also emits `latest.yml` +
+# `BoxPick-Setup-<version>.exe.blockmap` alongside the installer -- upload all
+# three to R2 (`node ../trial-service/scripts/upload-r2.mjs boxpick-models ...`).
+# The app checks https://downloads.getboxpick.com/latest.yml on every launch,
+# downloads a newer version in the background, and installs it on the next
+# quit/restart (electron-updater's autoInstallOnAppQuit). No code signing is
+# required for the generic provider -- integrity is checked via the sha512 in
+# latest.yml.
+publish:
+  provider: generic
+  url: https://downloads.getboxpick.com
+  channel: latest
+
 # The PyInstaller onedir output and the ONNX models/tokenizer data ship as
 # extraResources sitting next to the app (accessible via process.resourcesPath
 # at runtime) rather than inside an asar archive -- per the plan, this keeps
