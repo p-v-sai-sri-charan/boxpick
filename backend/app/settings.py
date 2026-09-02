@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import threading
+from datetime import datetime, timezone
 
 from app.config import APP_DATA_DIR, ensure_app_dirs
 
@@ -11,6 +14,41 @@ VALID_PROVIDER_MODES = {"auto", "cpu", "gpu"}
 DEFAULT_SETTINGS = {"provider_mode": "auto", "profile": None, "license": None}
 
 _lock = threading.Lock()
+
+# ---------------------------------------------------------------------------
+# Tamper-evidence for the local `license` block.
+#
+# The block is HMAC-SHA256 signed with a key baked into the app. This is
+# obfuscation-grade, not real crypto secrecy -- anyone disassembling the
+# frozen binary can recover the key. The point is only to raise the bar for
+# unlocking the app from "edit one field in config.json" (30 seconds, no
+# tools) to "patch the binary". For a low-priced consumer app that's the
+# right amount of effort to spend on this.
+#
+#   _v      : state-format version. Absent => pre-hardening state, migrated
+#             once (trusted, then re-signed). Present + bad/missing _sig =>
+#             tampering.
+#   _sig    : HMAC of the block (all keys except _sig), canonical JSON.
+#   _first_seen / _max_seen : see app/licensing/service.py (clock-rollback
+#             and offline-abuse guards). Covered by _sig.
+# ---------------------------------------------------------------------------
+_STATE_KEY = bytes.fromhex(
+    "b7f3a1c92e64d08f5a4c1b8e37260d9f4a8c5e2f1937b6a0d4c8e5f291a76b3c0"
+)
+_STATE_VERSION = 2
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _canonical(state: dict) -> bytes:
+    body = {k: v for k, v in state.items() if k != "_sig"}
+    return json.dumps(body, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _sign(state: dict) -> str:
+    return hmac.new(_STATE_KEY, _canonical(state), hashlib.sha256).hexdigest()
 
 
 def load_settings() -> dict:
@@ -45,10 +83,6 @@ def set_provider_mode(mode: str) -> None:
 
 
 def get_profile() -> dict | None:
-    """The one-time name/email/phone collected on first launch. Stored only
-    in the local config.json -- BoxPick's own account system doesn't exist,
-    and this is separate from the licensing state below (a user's profile
-    email isn't necessarily the email they subscribe with)."""
     return load_settings().get("profile")
 
 
@@ -59,14 +93,47 @@ def set_profile(profile: dict) -> None:
 
 
 def get_license_state() -> dict | None:
-    """Cached locally so trial/subscription status is available offline --
-    see app/licensing/service.py for how this gets populated and the grace
-    period that governs how stale it's allowed to get before the app treats
-    it as untrustworthy."""
-    return load_settings().get("license")
+    """The locally cached trial/subscription state.
+
+    Returns None when there's genuinely no state yet. Otherwise returns the
+    dict, with `_untrusted: True` added when the signature is missing or
+    wrong on a state that *should* have been signed (i.e. tampering) -- the
+    caller (licensing/service.py) decides what to do with that. A
+    pre-hardening state (no `_v`) is trusted once and re-signed on the next
+    write."""
+    raw = load_settings().get("license")
+    if not raw or not isinstance(raw, dict):
+        return None
+
+    if "_v" not in raw:
+        # Legacy state from before signing existed -- trust it this once;
+        # set_license_state() will stamp _v + _sig on the next write.
+        return {**raw, "_legacy": True}
+
+    expected = _sign(raw)
+    provided = raw.get("_sig")
+    if not provided or not hmac.compare_digest(expected, str(provided)):
+        return {**{k: v for k, v in raw.items() if k != "_sig"}, "_untrusted": True}
+
+    return {k: v for k, v in raw.items() if k != "_sig"}
 
 
 def set_license_state(state: dict) -> None:
+    """Persist the trial/subscription state, signed and with the
+    tamper/rollback bookkeeping fields advanced."""
+    clean = {k: v for k, v in state.items() if k not in ("_sig", "_untrusted", "_legacy")}
+    clean["_v"] = _STATE_VERSION
+
+    now = _now_iso()
+    if not clean.get("_first_seen"):
+        # Backdate to the trial start on migration so a long-standing install
+        # isn't treated as a brand-new one by the setup-grace check.
+        clean["_first_seen"] = clean.get("trial_start") or now
+    prev_max = clean.get("_max_seen") or ""
+    clean["_max_seen"] = max(prev_max, now)
+
+    clean["_sig"] = _sign(clean)
+
     settings = load_settings()
-    settings["license"] = state
+    settings["license"] = clean
     save_settings(settings)

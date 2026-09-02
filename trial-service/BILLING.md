@@ -111,14 +111,33 @@ Set `LICENSING_SERVICE_URL` for the Python backend to the worker URL (see
   ```
   Unset → the send is a silent no-op. `subscriptions.confirmation_sent_at`
   makes it idempotent across duplicate webhooks.
-- **`ADMIN_TOKEN`** secret — any random string; only guards `/stats`.
+- **`ADMIN_TOKEN`** secret — any random string; only guards `/stats`
+  (timing-safe compared).
+
+## Hardening knobs
+
+- **`TRIAL_DAYS`** — plain var (set in `wrangler.toml` under `[vars]`, or
+  `wrangler secret put`). Trial length in days, default 14, capped 365. The
+  worker returns it as `trial_days` from `/trial/register` + `/trial/status`;
+  the app applies it on next launch. **Change it here, not in the app** — no
+  rebuild needed.
+- **`CLIENT_TOKEN`** secret — must equal
+  `backend/app/licensing/client.py::_CLIENT_TOKEN`. When set, `/install/register`
+  requires the `X-BoxPick-Client` header to match (drops drive-by internet
+  spam). Unset → the check is skipped. Trivially extractable from the frozen
+  binary; it only filters random traffic, not a determined attacker.
+- **`device_id` validation** — `/trial/register`, `/trial/status`,
+  `/install/register` reject anything that isn't 64-hex (the app's SHA-256
+  device id). Install fields are length-clipped before the DB write.
+- The **local license cache is HMAC-signed** on the app side (tamper +
+  clock-rollback guards) — see `../LICENSING.md` § Anti-tamper.
 
 ## Endpoints
 
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/trial/register` `{device_id}` | idempotent, returns `{trial_start}` |
-| GET | `/trial/status?device_id=` | `{trial_start}` or 404 |
+| POST | `/trial/register` `{device_id}` | idempotent, returns `{trial_start, trial_days}`; `device_id` must be 64-hex |
+| GET | `/trial/status?device_id=` | `{trial_start, trial_days}` or 404 |
 | POST | `/install/register` | upsert install profile; `{ok:true}` |
 | GET | `/stats` | counts (needs `x-admin-token`) |
 | GET | `/pricing[?provider=]` | `{provider, currency, monthly, annual}` |

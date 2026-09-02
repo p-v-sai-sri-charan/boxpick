@@ -50,6 +50,12 @@ function registerIpcHandlers(sidecar, getMainWindow) {
       method: 'POST',
       body: JSON.stringify({ email: emailAddr, plan, ...(provider ? { provider } : {}) }),
     });
+    // Only ever hand the OS an https URL on a known payment host -- don't
+    // blindly openExternal whatever the response contains.
+    let host = '';
+    try { const u = new URL(url); host = u.protocol === 'https:' ? u.hostname : ''; } catch { /* invalid */ }
+    const allowed = /(^|\.)(rzp\.io|razorpay\.com|stripe\.com)$/.test(host);
+    if (!allowed) throw new Error('unexpected checkout URL');
     await shell.openExternal(url);
     return { opened: true };
   });

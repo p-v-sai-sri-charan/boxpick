@@ -36,30 +36,41 @@ import { SUCCESS_PAGE, CANCEL_PAGE } from './pages.js';
 
 const VALID_PLANS = new Set(['monthly', 'annual']);
 
+// SHA-256 hex (the app's hashed device id). Reject anything else outright.
+const DEVICE_ID_RE = /^[0-9a-f]{64}$/i;
+
+// Trial length is server-controlled: change TRIAL_DAYS on the worker and
+// redeploy -- no app rebuild, applies to every install (they read it back
+// from /trial/register and /trial/status).
+function trialDays(env) {
+  const n = parseInt(env.TRIAL_DAYS, 10);
+  return Number.isFinite(n) && n > 0 && n <= 365 ? n : 14;
+}
+
 async function handleTrialRegister(request, env) {
   const { device_id: deviceId } = await request.json();
-  if (!deviceId) return json({ error: 'device_id is required' }, 400);
+  if (!DEVICE_ID_RE.test(deviceId || '')) return json({ error: 'invalid device_id' }, 400);
 
   const existing = await env.DB.prepare('SELECT trial_start FROM trials WHERE device_id = ?')
     .bind(deviceId)
     .first();
-  if (existing) return json({ trial_start: existing.trial_start });
+  if (existing) return json({ trial_start: existing.trial_start, trial_days: trialDays(env) });
 
   const now = new Date().toISOString();
   await env.DB.prepare('INSERT INTO trials (device_id, trial_start, created_at) VALUES (?, ?, ?)')
     .bind(deviceId, now, now)
     .run();
-  return json({ trial_start: now });
+  return json({ trial_start: now, trial_days: trialDays(env) });
 }
 
 async function handleTrialStatus(request, env) {
   const deviceId = new URL(request.url).searchParams.get('device_id');
-  if (!deviceId) return json({ error: 'device_id query param is required' }, 400);
+  if (!DEVICE_ID_RE.test(deviceId || '')) return json({ error: 'invalid device_id' }, 400);
   const row = await env.DB.prepare('SELECT trial_start FROM trials WHERE device_id = ?')
     .bind(deviceId)
     .first();
   if (!row) return json({ error: 'not registered' }, 404);
-  return json({ trial_start: row.trial_start });
+  return json({ trial_start: row.trial_start, trial_days: trialDays(env) });
 }
 
 async function handlePricing(request, env) {
@@ -86,15 +97,36 @@ async function handleCheckout(request, env) {
   return json({ url, provider });
 }
 
+const clip = (s, n) => (typeof s === 'string' ? s.slice(0, n) : null);
+
 async function handleInstallRegister(request, env) {
+  // Weak gate: a fixed header the app sends. Trivially extractable from the
+  // binary, but keeps drive-by internet POSTs out of the installs table.
+  if (env.CLIENT_TOKEN && request.headers.get('x-boxpick-client') !== env.CLIENT_TOKEN) {
+    return json({ error: 'unauthorized' }, 401);
+  }
   const body = await request.json();
-  if (!body || !body.device_id) return json({ error: 'device_id is required' }, 400);
-  await upsertInstall(env, body);
+  if (!DEVICE_ID_RE.test(body?.device_id || '')) return json({ error: 'invalid device_id' }, 400);
+  await upsertInstall(env, {
+    device_id: body.device_id,
+    name: clip(body.name, 120),
+    email: clip(body.email, 254),
+    phone: clip(body.phone, 40),
+    app_version: clip(body.app_version, 40),
+    platform: clip(body.platform, 40),
+  });
   return json({ ok: true });
 }
 
+function timingSafeEqStr(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let d = 0;
+  for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+
 async function handleStats(request, env) {
-  if (!env.ADMIN_TOKEN || request.headers.get('x-admin-token') !== env.ADMIN_TOKEN) {
+  if (!env.ADMIN_TOKEN || !timingSafeEqStr(request.headers.get('x-admin-token') || '', env.ADMIN_TOKEN)) {
     return json({ error: 'unauthorized' }, 401);
   }
   const one = async (sql) => (await env.DB.prepare(sql).first())?.n ?? 0;

@@ -34,5 +34,13 @@ database_id = "0f5f3e1f-acc1-4627-a1a4-1c7153a10021"  # from `npm run db:create`
 # Optional:
 #   EMAIL_API_KEY  Resend API key  -> enables the "subscription active" email
 #   EMAIL_FROM     verified sender, e.g. "BoxPick <hello@yourdomain.com>"
-#   ADMIN_TOKEN    any random string -> required in the x-admin-token header for GET /stats
+#   ADMIN_TOKEN    long random string -> required in the x-admin-token header for GET /stats
+#   CLIENT_TOKEN   must equal client.py::_CLIENT_TOKEN -> gates POST /install/register
+#                  (drops drive-by internet spam; skip to disable the check)
+#
+# Plain vars (not secret) -- set here under [vars] or with `wrangler secret put`:
+#   TRIAL_DAYS     trial length in days (default 14). Change + redeploy to
+#                  apply to every install, no app rebuild.
+[vars]
+TRIAL_DAYS = "14"
 # ---------------------------------------------------------------------------

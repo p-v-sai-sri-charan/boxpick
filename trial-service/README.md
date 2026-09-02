@@ -2,7 +2,7 @@
 
 A tiny Cloudflare Worker + D1 database — the only server BoxPick needs. It:
 
-1. Remembers when a device's 14-day trial started (so reinstalling can't reset it).
+1. Remembers when a device's trial started (so reinstalling can't reset it) and how long it runs (`TRIAL_DAYS` var, default 14).
 2. Relays checkout + webhooks for **Stripe and/or Razorpay** so the desktop app never holds a payment secret key.
 
 No accounts, no dashboard, no business logic beyond that.
@@ -82,9 +82,12 @@ parsers. No network, no wrangler — safe for CI.
 
 ## Testing the endpoints directly
 
+`device_id` must be a 64-char hex string (the app sends a SHA-256). Anything
+else 400s.
+
 ```powershell
-curl -X POST https://<worker>.workers.dev/trial/register -H "Content-Type: application/json" -d "{\"device_id\": \"test123\"}"
-curl "https://<worker>.workers.dev/trial/status?device_id=test123"
+curl -X POST https://<worker>.workers.dev/trial/register -H "Content-Type: application/json" -d "{\"device_id\": \"0000000000000000000000000000000000000000000000000000000000000001\"}"
+curl "https://<worker>.workers.dev/trial/status?device_id=0000000000000000000000000000000000000000000000000000000000000001"
 curl "https://<worker>.workers.dev/providers"
 curl "https://<worker>.workers.dev/pricing"
 curl -X POST https://<worker>.workers.dev/checkout -H "Content-Type: application/json" -d "{\"email\": \"you@example.com\", \"plan\": \"monthly\"}"

@@ -97,8 +97,8 @@ test('/checkout with no provider configured -> 503', async () => {
 
 test('/trial/register is idempotent', async () => {
   const env = { DB: fakeDB() };
-  const first = await (await worker.fetch(req('POST', '/trial/register', { body: { device_id: 'dev1' } }), env)).json();
-  const again = await (await worker.fetch(req('POST', '/trial/register', { body: { device_id: 'dev1' } }), env)).json();
+  const first = await (await worker.fetch(req('POST', '/trial/register', { body: { device_id: 'a'.repeat(64) } }), env)).json();
+  const again = await (await worker.fetch(req('POST', '/trial/register', { body: { device_id: 'a'.repeat(64) } }), env)).json();
   assert.equal(first.trial_start, again.trial_start);
 });
 
@@ -134,14 +134,14 @@ test('/install/register upserts, /stats counts it (with admin token)', async () 
   const env = { DB: fakeDB(), ADMIN_TOKEN: 'sekret' };
   await worker.fetch(
     req('POST', '/install/register', {
-      body: { device_id: 'devA', name: 'Charan P', email: 'CHARAN@x.com', phone: '+91999', app_version: '0.1.0', platform: 'Windows' },
+      body: { device_id: 'b'.repeat(64), name: 'Charan P', email: 'CHARAN@x.com', phone: '+91999', app_version: '0.1.0', platform: 'Windows' },
     }),
     env,
   );
   // second call from same device updates, doesn't duplicate
-  await worker.fetch(req('POST', '/install/register', { body: { device_id: 'devA', name: 'Charan P', email: 'charan2@x.com' } }), env);
+  await worker.fetch(req('POST', '/install/register', { body: { device_id: 'b'.repeat(64), name: 'Charan P', email: 'charan2@x.com' } }), env);
   assert.equal(env.DB._rows.installs.size, 1);
-  assert.equal(env.DB._rows.installs.get('devA').email, 'charan2@x.com'); // lowercased, updated
+  assert.equal(env.DB._rows.installs.get('b'.repeat(64)).email, 'charan2@x.com'); // lowercased, updated
 
   const noAuth = await worker.fetch(req('GET', '/stats'), env);
   assert.equal(noAuth.status, 401);
@@ -167,7 +167,7 @@ test('confirmation email fires once when EMAIL is configured', async () => {
       RAZORPAY_PLAN_MONTHLY: 'plan_m', RAZORPAY_PLAN_ANNUAL: 'plan_a', RAZORPAY_WEBHOOK_SECRET: 'wh',
       EMAIL_API_KEY: 're_x', EMAIL_FROM: 'BoxPick <hi@boxpick.app>',
     };
-    await worker.fetch(req('POST', '/install/register', { body: { device_id: 'd1', name: 'Charan P', email: 'buyer@x.com' } }), env);
+    await worker.fetch(req('POST', '/install/register', { body: { device_id: 'c'.repeat(64), name: 'Charan P', email: 'buyer@x.com' } }), env);
 
     const body = JSON.stringify({
       event: 'subscription.charged',

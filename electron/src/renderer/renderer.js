@@ -496,6 +496,15 @@ async function refreshLicenseState() {
   applyLicenseState();
 }
 
+// Mirrors app/licensing/service.py::_MESSAGES -- the backend sends the same
+// text in the 402, this is just the always-visible banner copy.
+const LOCKED_BANNER = {
+  expired: 'Your trial has ended -- subscribe to keep searching and indexing.',
+  tampered: "BoxPick's licensing data looks modified. Reinstall the app, or contact support.",
+  clock: 'Your system clock is set in the past. Fix the date & time, then restart BoxPick.',
+  setup_incomplete: 'BoxPick needs to reach the licensing service once. Connect to the internet and restart.',
+};
+
 function applyLicenseState() {
   if (!licenseState.configured) {
     trialBannerEl.classList.add('hidden');
@@ -506,8 +515,8 @@ function applyLicenseState() {
     const days = licenseState.trial_days_left;
     trialBannerText.textContent = `${days} day${days === 1 ? '' : 's'} left in your free trial.`;
     trialBannerEl.classList.remove('hidden');
-  } else if (licenseState.state === 'expired') {
-    trialBannerText.textContent = 'Your trial has ended -- subscribe to keep searching and indexing.';
+  } else if (LOCKED_BANNER[licenseState.state]) {
+    trialBannerText.textContent = LOCKED_BANNER[licenseState.state];
     trialBannerEl.classList.remove('hidden');
     trialBannerEl.classList.add('urgent');
   } else {

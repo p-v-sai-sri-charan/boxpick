@@ -12,6 +12,12 @@ from app.config import LICENSING_SERVICE_URL
 # client explicitly.
 _USER_AGENT = "BoxPick-Licensing-Client/1.0"
 
+# A fixed shared value sent on every request. Obfuscation-grade (it's in the
+# frozen binary) -- it only stops random internet traffic from writing to the
+# worker's tables. The worker checks it via the CLIENT_TOKEN secret; if that
+# secret is unset the check is skipped.
+_CLIENT_TOKEN = "bpc_2f9a4e17c6d340b8ae5f21730c9b6e84"
+
 
 class LicensingServiceError(Exception):
     pass
@@ -26,7 +32,11 @@ def _request(method: str, path: str, body: dict | None = None, timeout: float = 
         url,
         data=data,
         method=method,
-        headers={"Content-Type": "application/json", "User-Agent": _USER_AGENT},
+        headers={
+            "Content-Type": "application/json",
+            "User-Agent": _USER_AGENT,
+            "X-BoxPick-Client": _CLIENT_TOKEN,
+        },
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:

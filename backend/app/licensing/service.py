@@ -13,11 +13,29 @@ from app.licensing import client
 from app.licensing.device_id import get_device_id
 
 # How long a cached "active subscription" is trusted without a successful
-# network re-check -- balances "must eventually re-verify a canceled
-# subscription" against "the app is otherwise designed to work fully
-# offline" (e.g. a laptop on a long flight shouldn't suddenly paywall
-# itself mid-flight).
+# network re-check -- a laptop on a long flight shouldn't paywall itself.
 OFFLINE_GRACE_DAYS = 14
+
+# A fresh install that has never once reached the licensing service gets this
+# long to get online before it's locked. First launch needs internet anyway
+# (the CLIP models download then), so in practice `register_trial` always
+# succeeds on run 1; this only bites someone deliberately keeping the app
+# offline to dodge the trial clock.
+SETUP_GRACE_DAYS = 3
+
+# Tolerance for a legitimately-moved clock (timezone change, DST, an NTP
+# correction). Anything beyond this in the past is treated as a rollback.
+_CLOCK_SLACK = timedelta(hours=26)
+
+# Locked states from this module are conveyed as allowed=False; the string
+# is what require_active() raises. The renderer re-fetches GET /license/status
+# for the structured `state` to show the right screen.
+_MESSAGES = {
+    "expired": "Your BoxPick trial has ended -- subscribe to keep searching and indexing.",
+    "tampered": "BoxPick's licensing data looks modified. Reinstall the app, or contact support.",
+    "clock": "Your system clock is set in the past. Fix the date & time, then restart BoxPick.",
+    "setup_incomplete": "BoxPick needs to reach the licensing service once. Connect to the internet and restart.",
+}
 
 
 def _now() -> datetime:
@@ -27,31 +45,42 @@ def _now() -> datetime:
 def _parse(ts: str | None) -> datetime | None:
     if not ts:
         return None
-    return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+    try:
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
+def _trial_days(state: dict) -> int:
+    d = state.get("trial_days")
+    return int(d) if isinstance(d, (int, float)) and d > 0 else TRIAL_DAYS
 
 
 def sync_on_startup() -> None:
     """Best-effort network sync, called once at sidecar startup. Never
-    raises -- if the network's unavailable, get_status()'s offline grace
-    period carries the app forward on whatever was last cached."""
+    raises. Establishes/reconciles the trial with the server and refreshes
+    the cached subscription state."""
     if not LICENSING_SERVICE_URL:
         return
 
-    state = settings_module.get_license_state() or {}
-    device_id = state.get("device_id") or get_device_id()
-    state["device_id"] = device_id
+    raw = settings_module.get_license_state() or {}
+    if raw.get("_untrusted"):
+        # The local state was modified outside the app. Don't carry any of
+        # its subscription/trial claims forward -- rebuild from the server.
+        state = {"device_id": raw.get("device_id") or get_device_id()}
+    else:
+        state = {k: v for k, v in raw.items() if not k.startswith("_")}
+        state.setdefault("device_id", get_device_id())
 
-    # Idempotent either way: a device with no trial yet gets one created;
-    # a device that already has one just gets it reconfirmed (reconciles a
-    # provisional local trial_start set during an earlier offline launch
-    # with whatever the server actually has on record, which is the part
-    # that matters for preventing reinstall abuse).
     try:
-        result = client.register_trial(device_id)
+        result = client.register_trial(state["device_id"])
         state["trial_start"] = result["trial_start"]
+        if result.get("trial_days"):
+            state["trial_days"] = result["trial_days"]
     except client.LicensingServiceError:
-        if not state.get("trial_start"):
-            state["trial_start"] = _now().isoformat()
+        # Do NOT fabricate a local trial_start -- get_status() handles the
+        # "no server-established trial yet" case with SETUP_GRACE_DAYS.
+        pass
 
     email = state.get("email")
     if email:
@@ -63,7 +92,7 @@ def sync_on_startup() -> None:
             state["current_period_end"] = result.get("current_period_end")
             state["last_validated_at"] = _now().isoformat()
         except client.LicensingServiceError:
-            pass  # keep whatever was last cached
+            pass  # keep the last-validated cache
 
     settings_module.set_license_state(state)
     sync_install()
@@ -82,10 +111,8 @@ def _install_payload() -> dict:
 
 
 def sync_install(force: bool = False) -> None:
-    """Push the first-run profile (name/email/phone) + app version + OS to
-    the licensing service so the install shows up in the count and can be
-    emailed later. No-op with no profile yet or when already synced (unless
-    `force`). Best-effort -- a failure is retried on the next launch."""
+    """Push the first-run profile to the licensing service (install count +
+    confirmation email). Best-effort, retried next launch."""
     if not LICENSING_SERVICE_URL:
         return
     profile = settings_module.get_profile()
@@ -98,30 +125,27 @@ def sync_install(force: bool = False) -> None:
         profile["synced_at"] = _now().isoformat()
         settings_module.set_profile(profile)
     except client.LicensingServiceError:
-        pass  # retried next launch
+        pass
 
 
 def activate(email: str) -> dict:
-    """User-initiated from the Activate flow: check this email's
-    subscription status right now and, if active, remember it for future
-    offline use. Unlike sync_on_startup(), a failure here is real and
-    surfaced to the UI rather than silently swallowed."""
+    """User-initiated Activate flow: check this email's subscription right
+    now and cache it. A failure here is real and surfaced to the UI."""
     result = client.get_license_status(email)
-    state = settings_module.get_license_state() or {"device_id": get_device_id()}
-    state["email"] = email
-    state["subscription_status"] = result.get("status")
-    state["plan"] = result.get("plan")
-    state["provider"] = result.get("provider")
-    state["current_period_end"] = result.get("current_period_end")
-    state["last_validated_at"] = _now().isoformat()
-    settings_module.set_license_state(state)
+    raw = settings_module.get_license_state() or {}
+    base = {} if raw.get("_untrusted") else {k: v for k, v in raw.items() if not k.startswith("_")}
+    base["device_id"] = base.get("device_id") or get_device_id()
+    base["email"] = email
+    base["subscription_status"] = result.get("status")
+    base["plan"] = result.get("plan")
+    base["provider"] = result.get("provider")
+    base["current_period_end"] = result.get("current_period_end")
+    base["last_validated_at"] = _now().isoformat()
+    settings_module.set_license_state(base)
     return get_status()
 
 
 def start_checkout(email: str, plan: str, provider: str | None = None) -> dict:
-    """Returns {url, provider} -- the licensing service picks Razorpay for
-    India and Stripe elsewhere (or the single configured provider), unless
-    `provider` forces one."""
     return client.create_checkout_session(email, plan, provider)
 
 
@@ -131,40 +155,39 @@ def get_pricing(provider: str | None = None) -> dict:
     return client.get_pricing(provider)
 
 
+def _locked(state_name: str, **extra) -> dict:
+    return {"configured": True, "allowed": False, "state": state_name, **extra}
+
+
 def get_status() -> dict:
-    """Pure local computation, no network call -- safe to call on every
-    gated request (search, indexing). configured=False means licensing
-    isn't set up at all (no LICENSING_SERVICE_URL configured anywhere),
-    in which case the app is always allowed; this is the fail-open default
-    every dev/test environment runs in until someone actually deploys
-    trial-service/ and sets the env var."""
+    """Pure local computation, no network call -- safe to call on every gated
+    request. `configured=False` (no LICENSING_SERVICE_URL) => always allowed."""
     if not LICENSING_SERVICE_URL:
         return {"configured": False, "allowed": True, "state": "unconfigured"}
 
     state = settings_module.get_license_state() or {}
-    trial_start = _parse(state.get("trial_start"))
     now = _now()
 
-    trial_days_left = None
-    trial_expired = True
-    if trial_start:
-        trial_end = trial_start + timedelta(days=TRIAL_DAYS)
-        trial_days_left = max(0, math.ceil((trial_end - now).total_seconds() / 86400))
-        trial_expired = now >= trial_end
-    else:
-        # Licensing was just configured and sync_on_startup() hasn't run
-        # yet (or has never succeeded) -- don't lock someone out before
-        # their trial has even been established.
-        return {"configured": True, "allowed": True, "state": "pending"}
+    # 1. Tamper-evidence: the local state was edited outside the app.
+    if state.get("_untrusted"):
+        return _locked("tampered")
 
-    if not trial_expired:
-        return {"configured": True, "allowed": True, "state": "trial", "trial_days_left": trial_days_left}
+    # 2. Clock-rollback: `now` is meaningfully behind the latest time this
+    #    install has ever observed (or behind its own trial start).
+    refs = [
+        _parse(state.get("_max_seen")),
+        _parse(state.get("trial_start")),
+        _parse(state.get("last_validated_at")),
+    ]
+    newest = max((t for t in refs if t is not None), default=None)
+    if newest is not None and now < newest - _CLOCK_SLACK:
+        return _locked("clock")
 
+    # 3. A cached active subscription wins regardless of trial state -- a
+    #    paying customer must never be gated by trial/setup checks.
     last_validated = _parse(state.get("last_validated_at"))
     within_grace = last_validated is not None and (now - last_validated) <= timedelta(days=OFFLINE_GRACE_DAYS)
-    subscription_active = state.get("subscription_status") == "active"
-
-    if subscription_active and within_grace:
+    if state.get("subscription_status") == "active" and within_grace:
         return {
             "configured": True,
             "allowed": True,
@@ -175,27 +198,28 @@ def get_status() -> dict:
             "last_validated_at": state.get("last_validated_at"),
         }
 
-    return {
-        "configured": True,
-        "allowed": False,
-        "state": "expired",
-        "email": state.get("email"),
-        "subscription_status": state.get("subscription_status"),
-    }
+    trial_start = _parse(state.get("trial_start"))
+
+    # 4. No server-established trial yet.
+    if not trial_start:
+        first_seen = _parse(state.get("_first_seen"))
+        if first_seen is not None and now - first_seen > timedelta(days=SETUP_GRACE_DAYS):
+            return _locked("setup_incomplete")
+        return {"configured": True, "allowed": True, "state": "pending"}
+
+    # 5. Trial window.
+    trial_end = trial_start + timedelta(days=_trial_days(state))
+    trial_days_left = max(0, math.ceil((trial_end - now).total_seconds() / 86400))
+    if now < trial_end:
+        return {"configured": True, "allowed": True, "state": "trial", "trial_days_left": trial_days_left}
+
+    return _locked("expired", email=state.get("email"), subscription_status=state.get("subscription_status"))
 
 
 def require_active() -> None:
-    """FastAPI dependency for the two things the plan actually gates -- new
-    search and new indexing. Everything else (browsing already-indexed
-    people/places/moods/documents, collections, on-this-day, duplicates)
-    stays available on an expired trial: nothing already built gets taken
-    away, only *new* AI work stops until the user subscribes."""
+    """FastAPI dependency gating exactly two routes: new search and new
+    indexing. Browsing already-indexed data stays available."""
     status = get_status()
     if not status.get("allowed", True):
-        # Plain string detail, matching every other HTTPException in this
-        # codebase -- Electron's sidecar.call() wraps body.detail directly
-        # in `new Error(...)`, which mangles a dict detail into the useless
-        # "[object Object]" once it reaches the renderer. The renderer
-        # re-fetches GET /license/status itself for the structured state
-        # (trial_days_left etc.) rather than parsing it out of an error.
-        raise HTTPException(402, "Your BoxPick trial has ended -- subscribe to keep searching and indexing.")
+        msg = _MESSAGES.get(status.get("state", ""), _MESSAGES["expired"])
+        raise HTTPException(402, msg)

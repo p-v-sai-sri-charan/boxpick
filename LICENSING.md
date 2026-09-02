@@ -1,6 +1,7 @@
 # Licensing & billing (M7)
 
-14-day free trial, then a subscription (monthly or annual). Payments go through
+14-day free trial (server-controlled — see [Trial length](#trial-length-is-server-controlled)),
+then a subscription (monthly or annual). Payments go through
 **Stripe** for customers outside India and **Razorpay** for customers in India
 (INR), auto-selected by the licensing worker; if only one provider is
 configured, everyone uses it. This is the one part of BoxPick that isn't fully
@@ -13,7 +14,7 @@ once you subscribe, your email.
 ## Architecture
 
 - **`trial-service/`** — a tiny Cloudflare Worker + D1 database. The only custom server BoxPick needs. It does two things: remembers when a device's trial started (so reinstalling can't reset the clock), and relays Stripe **and Razorpay** checkout/webhooks so the desktop app never holds a payment secret key. Provider selection, status normalisation and per-provider setup are in **`trial-service/BILLING.md`**; deployment in `trial-service/README.md`. The app calls provider-neutral endpoints (`/checkout {email, plan, provider?}` → `{url, provider}`, `/pricing`, `/license/status`) and never branches on which provider is in play.
-- **`backend/app/licensing/`** — the Python side. `device_id.py` (hashed per-machine fingerprint), `client.py` (HTTP calls to the worker), `service.py` (the actual status logic: trial countdown, offline grace period, the `require_active()` gate).
+- **`backend/app/licensing/`** — the Python side. `device_id.py` (hashed per-machine fingerprint), `client.py` (HTTP calls to the worker), `service.py` (the actual status logic: trial countdown, offline grace period, tamper/clock-rollback guards, the `require_active()` gate). The cached `license` block in `config.json` is HMAC-signed (`app/settings.py`) so unlocking the app is no longer a 30-second text edit — see [Anti-tamper](#anti-tamper).
 - **Electron** — a dismissible trial-countdown banner, a paywall modal (Subscribe / Activate), wired to intercept the two gated actions (search, add-folder) client-side for a nicer UX than a raw 402 — the backend's own gate is the real enforcement either way.
 
 ## Fails open by default
@@ -23,6 +24,50 @@ once you subscribe, your email.
 ## What's gated, what isn't
 
 Per the original plan: an expired trial with no active subscription blocks **new search** (`POST /search`) and **new indexing** (`POST /index/start`) — nothing else. Browsing everything already indexed (people/places/moods/documents/collections/on-this-day/duplicates) stays fully available, and nothing already indexed or thumbnailed is ever touched. The idea is friction toward subscribing, not holding existing work hostage.
+
+## Trial length is server-controlled
+
+The trial length is **not** baked into the app. The worker returns `trial_days`
+from `/trial/register` and `/trial/status`, driven by the `TRIAL_DAYS` var in
+`trial-service/wrangler.toml` (`[vars] TRIAL_DAYS = "14"`, default 14, capped
+365). Change it and `npm run deploy` — every install picks up the new length on
+its next launch, no app rebuild. `backend/app/config.py::TRIAL_DAYS` is only a
+fallback for the window between install and the first successful server sync.
+
+## Anti-tamper
+
+Four guards, all obfuscation-grade (a determined person with a disassembler
+still wins — the bar is set for "casual crack", which is the right amount of
+effort for a low-priced consumer app):
+
+1. **HMAC-signed local state.** The `license` block in `config.json` is signed
+   (`app/settings.py`, `_STATE_KEY` baked into the binary). Hand-editing
+   `trial_start`, `subscription_status`, etc. invalidates the signature;
+   `get_license_state()` returns it flagged `_untrusted` and `get_status()`
+   locks to `state: "tampered"`. `sync_on_startup()` then rebuilds from the
+   server, keeping only `device_id`.
+2. **Clock-rollback guard.** The state records `_max_seen` (the latest wall
+   clock this install has ever observed). If `now` is more than 26 h behind
+   that (or behind `trial_start` / `last_validated_at`), `get_status()` locks
+   to `state: "clock"`.
+3. **No offline fresh trial.** A first launch that never reaches the worker no
+   longer fabricates a local `trial_start`. It gets `SETUP_GRACE_DAYS` (3) of
+   full access, then locks to `state: "setup_incomplete"` until it syncs once.
+   First launch needs the internet anyway (models download), so this only
+   bites someone deliberately staying offline to farm trials.
+4. **Reinstall doesn't reset the trial.** The worker keys the trial on the
+   hashed `device_id`, so `/trial/register` is idempotent across reinstalls —
+   this predates the hardening but is the load-bearing part.
+
+A paying customer with a cached active subscription is never gated by any of
+1–3's trial/setup logic — `get_status()` checks the subscription first (within
+`OFFLINE_GRACE_DAYS`).
+
+The worker also drops drive-by internet writes: `/install/register` (and,
+softly, the trial routes) require the `X-BoxPick-Client` header to equal the
+`CLIENT_TOKEN` secret, and `device_id` must be 64-hex. Set `CLIENT_TOKEN` to
+`backend/app/licensing/client.py::_CLIENT_TOKEN`; leave it unset to disable the
+check.
 
 ## Setting it up for real
 
@@ -42,7 +87,18 @@ cd electron
 npm start
 ```
 
-With a genuinely unreachable URL, `sync_on_startup()` can't register a trial with the server, so it falls back to a **provisional local trial_start** (today) — you'll see the full 14-day banner. To see the expired/paywall state without waiting 14 days, edit `%APPDATA%\aiphotoorg-electron\config.json`'s `license.trial_start` to something 15+ days in the past and relaunch. To restore normal (unconfigured) behavior, set `license` back to `null` in that file or just don't set `LICENSING_SERVICE_URL`.
+With a genuinely unreachable URL, `sync_on_startup()` can't register a trial
+with the server, so you get `SETUP_GRACE_DAYS` (3) of full access and then the
+`setup_incomplete` lock — it no longer fabricates a local trial. To exercise
+the real trial/paywall states you need the worker actually reachable (deploy it
+or `wrangler dev`) so it hands back a `trial_start` + `trial_days`.
+
+Note that **hand-editing `license.trial_start` in `%APPDATA%\BoxPick\config.json`
+now trips the tamper guard** (`state: "tampered"`), not the paywall — that's the
+point of the signing. To test the expired state, lower `TRIAL_DAYS` on the
+worker (e.g. to `1`), redeploy, and let a real trial age out. To restore normal
+(unconfigured) behavior, set `license` back to `null` in that file or just don't
+set `LICENSING_SERVICE_URL`.
 
 Once `trial-service/` is actually deployed, point `LICENSING_SERVICE_URL` at the real `*.workers.dev` URL and the checkout/activate flow works against real (test-mode) Stripe — see `trial-service/README.md`'s curl examples for testing the worker in isolation first.
 
