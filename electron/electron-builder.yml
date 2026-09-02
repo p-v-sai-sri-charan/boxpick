@@ -16,8 +16,18 @@ files:
 extraResources:
   - from: ../backend/dist/boxpick-backend
     to: backend
+  # The two large CLIP ONNX files (~580 MB) are NOT bundled -- the app
+  # downloads them on first launch (electron/src/main/model-manager.js) and
+  # verifies against models-manifest.json. Everything else in models/
+  # (face detection/recognition, tokenizer vocab -- ~38 MB) still ships.
   - from: ../backend/models
     to: models
+    filter:
+      - "**/*"
+      - "!clip_image_encoder.onnx"
+      - "!clip_text_encoder.onnx"
+  - from: ../backend/models-manifest.json
+    to: models-manifest.json
 
 win:
   target:

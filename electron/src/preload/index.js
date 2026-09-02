@@ -12,7 +12,9 @@ contextBridge.exposeInMainWorld('api', {
   setProfile: (profile) => ipcRenderer.invoke('sidecar:setProfile', profile),
   licenseStatus: () => ipcRenderer.invoke('sidecar:licenseStatus'),
   licenseActivate: (email) => ipcRenderer.invoke('sidecar:licenseActivate', email),
-  licenseCheckout: (email, plan) => ipcRenderer.invoke('sidecar:licenseCheckout', email, plan),
+  licensePricing: (provider) => ipcRenderer.invoke('sidecar:licensePricing', provider),
+  licenseCheckout: (email, plan, provider) =>
+    ipcRenderer.invoke('sidecar:licenseCheckout', email, plan, provider),
   search: (query, limit, filters) => ipcRenderer.invoke('sidecar:search', query, limit, filters),
   places: () => ipcRenderer.invoke('sidecar:places'),
   placePhotos: (placeName) => ipcRenderer.invoke('sidecar:placePhotos', placeName),
@@ -53,5 +55,8 @@ contextBridge.exposeInMainWorld('api', {
     ipcRenderer.on('sidecar:starting', () => callback('starting'));
     ipcRenderer.on('sidecar:ready', () => callback('ready'));
     ipcRenderer.on('sidecar:error', (_event, message) => callback('error', message));
+  },
+  onModelsProgress: (callback) => {
+    ipcRenderer.on('models:progress', (_event, p) => callback(p));
   },
 });

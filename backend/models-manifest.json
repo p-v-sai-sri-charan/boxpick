@@ -1,0 +1,16 @@
+{
+  "modelsVersion": "clip-vit-b32-laion2b-v1",
+  "baseUrl": "https://models.getboxpick.com/",
+  "files": [
+    {
+      "name": "clip_image_encoder.onnx",
+      "sha256": "1c1dbf95ee0a043ecccea2ca3abf2b96b233259fcad1fa29c610f8df38bcdae3",
+      "bytes": 351780209
+    },
+    {
+      "name": "clip_text_encoder.onnx",
+      "sha256": "539e011929baf82df6df90364ae1f1dd383174ed65ed3c2b61a6f135c8c7a2cd",
+      "bytes": 254343350
+    }
+  ]
+}

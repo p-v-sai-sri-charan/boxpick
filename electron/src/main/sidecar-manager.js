@@ -12,6 +12,16 @@ const fs = require('fs');
 const DEV_BACKEND_DIR = path.join(__dirname, '..', '..', '..', 'backend');
 const DEV_PYTHON_EXE = path.join(DEV_BACKEND_DIR, 'venv', 'Scripts', 'python.exe');
 
+// Licensing service (Cloudflare Worker, see trial-service/). Build-time
+// constant baked into the packaged app -- an env var of the same name still
+// overrides it (dev, or support debugging). Empty string = licensing stays
+// fully fail-open (no trial countdown, no paywall).
+//
+// Custom route api.getboxpick.com -> the worker (configured in
+// trial-service/wrangler.toml). The *.workers.dev URL still works as a
+// fallback if the custom domain isn't provisioned yet.
+const DEFAULT_LICENSING_SERVICE_URL = 'https://api.getboxpick.com';
+
 function getFreePort() {
   return new Promise((resolve, reject) => {
     const server = net.createServer();
@@ -43,14 +53,13 @@ function resolveAppDataDir() {
   return currentDir;
 }
 
-function resolveLaunch(port, token, onAppDataDir) {
+function resolveLaunch(port, token, onAppDataDir, modelsDir) {
   const appDataDir = resolveAppDataDir();
   if (onAppDataDir) onAppDataDir(appDataDir);
 
   if (app.isPackaged) {
     const resourcesDir = process.resourcesPath;
     const exePath = path.join(resourcesDir, 'backend', 'boxpick-backend.exe');
-    const modelsDir = path.join(resourcesDir, 'models');
     return {
       command: exePath,
       args: [],
@@ -59,7 +68,12 @@ function resolveLaunch(port, token, onAppDataDir) {
         PORT: String(port),
         AUTH_TOKEN: token,
         APP_DATA_DIR: appDataDir,
-        MODELS_DIR: modelsDir,
+        // Set by model-manager.ensureModels() -- %APPDATA%/BoxPick/models
+        // once the CLIP files are downloaded. Falls back to the (small,
+        // bundled) resources/models dir if that wasn't provided.
+        MODELS_DIR: modelsDir || path.join(resourcesDir, 'models'),
+        APP_VERSION: app.getVersion(),
+        LICENSING_SERVICE_URL: process.env.LICENSING_SERVICE_URL || DEFAULT_LICENSING_SERVICE_URL,
       },
     };
   }
@@ -73,6 +87,11 @@ function resolveLaunch(port, token, onAppDataDir) {
       AUTH_TOKEN: token,
       APP_DATA_DIR: appDataDir,
       PYTHONIOENCODING: 'utf-8',
+      APP_VERSION: app.getVersion(),
+      ...(modelsDir ? { MODELS_DIR: modelsDir } : {}),
+      // Dev: only the env var (unset by default -> licensing fail-open).
+      // Set LICENSING_SERVICE_URL in your shell to exercise the trial/paywall.
+      LICENSING_SERVICE_URL: process.env.LICENSING_SERVICE_URL || '',
     },
   };
 }
@@ -92,12 +111,12 @@ class SidecarManager {
     if (this.logger) this.logger.log(line);
   }
 
-  async start() {
+  async start(modelsDir) {
     this.token = crypto.randomBytes(32).toString('hex');
     this.port = await getFreePort();
     this.baseUrl = `http://127.0.0.1:${this.port}`;
 
-    const launch = resolveLaunch(this.port, this.token, (dir) => { this.appDataDir = dir; });
+    const launch = resolveLaunch(this.port, this.token, (dir) => { this.appDataDir = dir; }, modelsDir);
     this._log(`spawning ${launch.command} ${launch.args.join(' ')}`);
 
     this.proc = spawn(launch.command, launch.args, {

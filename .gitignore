@@ -2,18 +2,22 @@
 # covered by backend/.gitignore; node_modules/release by electron/.gitignore.
 # This root file covers everything that crosses those boundaries.
 
-# CLIP's external-weight files (351MB + 254MB) -- GitHub hard-rejects any
-# single file over 100MB, and these are fully regenerable in ~5-10 min via
-# `scripts/export_clip_to_onnx.py` (see RUNNING.md), so there's no reason to
-# fight that limit. Everything else under backend/models/ (the small .onnx
-# graph shells, the face-detection/recognition models, the tokenizer vocab)
-# is small and has no regeneration script, so it stays committed.
+# CLIP weight files (~350MB + ~250MB) -- GitHub hard-rejects any single file
+# over 100MB. Regenerable via `scripts/export_clip_to_onnx.py` (see
+# RUNNING.md), and at runtime the packaged app downloads them on first launch
+# (electron/src/main/model-manager.js) against the committed
+# backend/models-manifest.json. Everything else under backend/models/ (face
+# detection/recognition, tokenizer vocab -- ~38MB) stays committed.
+backend/models/clip_image_encoder.onnx
+backend/models/clip_text_encoder.onnx
 backend/models/clip_image_encoder.onnx.data
 backend/models/clip_text_encoder.onnx.data
 
 # Cloudflare Worker dev-time artifacts
 trial-service/node_modules/
 trial-service/.wrangler/
+trial-service/.dev.vars
+trial-service/.dev.vars.*
 
 # Never commit real secrets if a .env ever shows up locally
 .env
@@ -29,3 +33,6 @@ Thumbs.db
 
 # Claude Code's own local session state -- not project source
 .claude/
+
+# root-level wrangler state
+/.wrangler/

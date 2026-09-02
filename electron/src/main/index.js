@@ -12,6 +12,7 @@ app.setName('BoxPick');
 const { SidecarManager } = require('./sidecar-manager');
 const { registerIpcHandlers } = require('./ipc-handlers');
 const { createLogger } = require('./logger');
+const { ensureModels } = require('./model-manager');
 
 const logger = createLogger(path.join(app.getPath('userData'), 'logs'));
 process.on('uncaughtException', (err) => {
@@ -67,7 +68,10 @@ app.whenReady().then(async () => {
   mainWindow.webContents.send('sidecar:starting');
 
   try {
-    await sidecar.start();
+    const modelsDir = await ensureModels(logger, (p) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('models:progress', p);
+    });
+    await sidecar.start(modelsDir);
     logger.log(`sidecar ready at ${sidecar.baseUrl}`);
     mainWindow.webContents.send('sidecar:ready');
     maybeCheckForUpdates();

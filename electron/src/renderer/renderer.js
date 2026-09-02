@@ -248,8 +248,33 @@ startupErrorEmailBtn.addEventListener('click', () => {
 });
 startupErrorQuitBtn.addEventListener('click', () => window.api.quitApp());
 
+const modelSetupOverlay = document.getElementById('model-setup-overlay');
+const modelSetupBar = document.getElementById('model-setup-bar');
+const modelSetupText = document.getElementById('model-setup-text');
+
+function fmtMB(bytes) {
+  return `${(bytes / 1e6).toFixed(0)} MB`;
+}
+
+window.api.onModelsProgress((p) => {
+  if (!p || p.phase === 'done') {
+    modelSetupOverlay.classList.remove('visible');
+    return;
+  }
+  modelSetupOverlay.classList.add('visible');
+  const pct = p.totalBytes ? Math.round((p.receivedBytes / p.totalBytes) * 100) : 0;
+  modelSetupBar.style.width = `${pct}%`;
+  modelSetupText.textContent =
+    p.phase === 'verify'
+      ? 'Checking existing model files…'
+      : `${fmtMB(p.receivedBytes)} of ${fmtMB(p.totalBytes)}  ·  ${pct}%`;
+});
+
 window.api.onSidecarStatus((state, message) => {
   if (state === 'starting') setStatus('Initializing...');
+  if (state === 'ready' || state === 'error') {
+    modelSetupOverlay.classList.remove('visible');
+  }
   if (state === 'ready') {
     sidecarReady = true;
     foldersBtn.disabled = false;
@@ -360,8 +385,9 @@ foldersAddBtn.addEventListener('click', async () => {
   }
   const folder = await window.api.pickFolder();
   if (!folder) return;
+  let result;
   try {
-    await window.api.indexStart([folder]);
+    result = await window.api.indexStart([folder]);
   } catch (e) {
     // Defense in depth -- licenseState could be stale if it changed
     // server-side since the last refresh; the backend's own 402 is the
@@ -370,6 +396,12 @@ foldersAddBtn.addEventListener('click', async () => {
     openPaywall();
     return;
   }
+  const pending = result && typeof result.pending === 'number' ? result.pending : null;
+  setStatus(
+    pending
+      ? `Added "${folder}" -- indexing ${pending} photo${pending === 1 ? '' : 's'}.`
+      : `Added "${folder}".`,
+  );
   startPolling();
   await loadFoldersList();
   updateOnboardingHintVisibility();
@@ -434,6 +466,7 @@ async function submitProfile() {
   profileModalSubmit.disabled = true;
   try {
     await window.api.setProfile({ name, email, phone: phone || null });
+    cachedProfileEmail = email; // so the paywall can prefill it right away
     profileModalOverlay.classList.remove('visible');
   } catch (e) {
     profileModalError.textContent = `Couldn't save that: ${e}`;
@@ -487,10 +520,50 @@ function showPaywallError(message) {
   paywallErrorEl.classList.remove('hidden');
 }
 
+// Provider override for checkout: null = let the service auto-pick by region
+// (India -> Razorpay/INR, else Stripe/USD). Set when the user clicks the
+// "pay in <other currency>" toggle.
+let paywallProviderOverride = null;
+
+const CURRENCY_SYMBOL = { USD: '$', INR: '₹', EUR: '€', GBP: '£' };
+function fmtPrice(currency, amount) {
+  const sym = CURRENCY_SYMBOL[currency] || (currency + ' ');
+  const n = Number.isInteger(amount) ? amount : amount.toFixed(2);
+  return `${sym}${n}`;
+}
+
+async function loadPaywallPricing() {
+  const noteEl = document.getElementById('paywall-provider-note');
+  const mEl = document.getElementById('paywall-monthly-price');
+  const aEl = document.getElementById('paywall-annual-price');
+  noteEl.textContent = '';
+  try {
+    const p = await window.api.licensePricing(paywallProviderOverride);
+    if (!p || p.configured === false || !p.currency) return;
+    mEl.textContent = `${fmtPrice(p.currency, p.monthly)}/mo`;
+    aEl.textContent = `${fmtPrice(p.currency, p.annual)}/yr`;
+    const label = p.provider === 'razorpay' ? 'Razorpay' : 'Stripe';
+    const other = p.provider === 'razorpay' ? 'stripe' : 'razorpay';
+    const otherCur = other === 'razorpay' ? 'INR' : 'USD';
+    noteEl.innerHTML =
+      `Billed in ${p.currency} via ${label}. ` +
+      `<a href="#" id="paywall-switch-provider" style="color:var(--orange-deep);">Pay in ${otherCur} instead</a>`;
+    const sw = document.getElementById('paywall-switch-provider');
+    if (sw) sw.addEventListener('click', (e) => {
+      e.preventDefault();
+      paywallProviderOverride = paywallProviderOverride === other ? null : other;
+      loadPaywallPricing();
+    });
+  } catch (e) {
+    /* keep the hardcoded fallback labels */
+  }
+}
+
 function openPaywall() {
   paywallErrorEl.classList.add('hidden');
   paywallEmailInput.value = cachedProfileEmail || paywallEmailInput.value || '';
   paywallOverlay.classList.add('visible');
+  loadPaywallPricing();
 }
 
 function closePaywall() {
@@ -519,7 +592,7 @@ async function startCheckout(plan) {
   }
   paywallErrorEl.classList.add('hidden');
   try {
-    await window.api.licenseCheckout(email, plan);
+    await window.api.licenseCheckout(email, plan, paywallProviderOverride);
     setStatus('Opened checkout in your browser -- come back and click Activate once you\'re done.');
   } catch (e) {
     showPaywallError(`Couldn't start checkout: ${e}`);
@@ -1026,29 +1099,76 @@ async function runOnThisDay() {
 
 // ---------- Duplicates ----------
 
+const DUP_TIERS = [
+  { key: 'exact', title: 'Identical files', blurb: 'Byte-for-byte copies of the same file. Safe to remove all but one.' },
+  { key: 'near', title: 'Same photo, different file', blurb: 'One image re-saved, resized, or stripped of metadata. Visually identical.' },
+  { key: 'capture', title: 'Same shot, different renditions', blurb: 'RAW/JPEG/HEIC versions of one photo, or an edit — matched by camera and exact shutter time.' },
+  { key: 'similar', title: 'Similar shots', blurb: 'Burst frames and near-identical scenes — glance before removing.' },
+];
+
+function formatBytes(n) {
+  if (!n) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(units.length - 1, Math.floor(Math.log(n) / Math.log(1024)));
+  return `${(n / 1024 ** i).toFixed(i ? 1 : 0)} ${units[i]}`;
+}
+
 async function loadDuplicatesView() {
   duplicatesViewEl.innerHTML = '';
-  let groups = [];
+  let data = { exact: [], near: [], capture: [], similar: [], stats: {}, preparing: {} };
   try {
-    ({ groups } = await window.api.listDuplicates());
+    data = await window.api.listDuplicates();
   } catch (e) { /* non-fatal */ }
 
-  duplicatesEmptyEl.classList.toggle('hidden', groups.length > 0);
-  duplicatesViewEl.classList.toggle('hidden', groups.length === 0);
-  if (groups.length === 0) return;
+  const total = DUP_TIERS.reduce((s, t) => s + (data[t.key]?.length || 0), 0);
+  const prep = data.preparing || {};
+  duplicatesEmptyEl.classList.toggle('hidden', total > 0 || prep.running);
+  duplicatesViewEl.classList.toggle('hidden', total === 0 && !prep.running);
 
-  for (const group of groups) {
-    duplicatesViewEl.appendChild(renderDuplicateGroup(group));
+  if (prep.running) {
+    const pct = prep.total ? Math.round((prep.done / prep.total) * 100) : 0;
+    const banner = document.createElement('div');
+    banner.className = 'dup-summary glass';
+    banner.innerHTML = `Preparing your library — analysed <strong>${prep.done.toLocaleString()}</strong> of ${prep.total.toLocaleString()} photos (${pct}%). Results below fill in as it runs.`;
+    duplicatesViewEl.appendChild(banner);
+    clearTimeout(loadDuplicatesView._t);
+    loadDuplicatesView._t = setTimeout(() => { if (activeTab === 'duplicates') loadDuplicatesView(); }, 2500);
+  }
+
+  if (total === 0) return;
+
+  const reclaim = data.stats?.reclaimable_bytes || 0;
+  if (reclaim > 0) {
+    const summary = document.createElement('div');
+    summary.className = 'dup-summary glass';
+    summary.innerHTML = `Reclaim up to <strong>${formatBytes(reclaim)}</strong> across ${data.stats.groups} group${data.stats.groups === 1 ? '' : 's'} — keepers are pre-selected, nothing is removed until you say so.`;
+    duplicatesViewEl.appendChild(summary);
+  }
+
+  for (const tier of DUP_TIERS) {
+    const groups = data[tier.key] || [];
+    if (groups.length === 0) continue;
+
+    const section = document.createElement('section');
+    section.className = 'dup-section';
+    const head = document.createElement('div');
+    head.className = 'dup-section-head';
+    head.innerHTML = `<h3>${tier.title} <span class="dup-count">${groups.length}</span></h3><p>${tier.blurb}</p>`;
+    section.appendChild(head);
+    for (const group of groups) {
+      section.appendChild(renderDuplicateGroup(group, tier.key));
+    }
+    duplicatesViewEl.appendChild(section);
   }
 }
 
-function renderDuplicateGroup(group) {
+function renderDuplicateGroup(group, tierKey) {
   const container = document.createElement('div');
   container.className = 'dup-group glass';
 
   const label = document.createElement('div');
   label.className = 'dup-group-label';
-  label.textContent = `${group.length} similar photos`;
+  label.textContent = `${group.length} files`;
   container.appendChild(label);
 
   const row = document.createElement('div');
@@ -1057,11 +1177,12 @@ function renderDuplicateGroup(group) {
   group.forEach((photo, index) => {
     const item = document.createElement('div');
     item.className = 'dup-item';
+    if (photo.keep) item.classList.add('is-keeper');
 
-    if (index === 0) {
+    if (photo.keep) {
       const badge = document.createElement('div');
       badge.className = 'dup-keep-badge';
-      badge.textContent = 'Suggested keeper';
+      badge.textContent = photo.keep_reason || 'Suggested keeper';
       item.appendChild(badge);
     }
 
@@ -1079,7 +1200,7 @@ function renderDuplicateGroup(group) {
 
     const trashBtn = document.createElement('button');
     trashBtn.className = 'dup-trash-btn';
-    trashBtn.textContent = '🗑 Recycle Bin';
+    trashBtn.textContent = photo.keep ? 'Remove anyway' : '🗑 Recycle Bin';
     trashBtn.addEventListener('click', async () => {
       if (!confirm(`Send "${photo.path.split(/[\\/]/).pop()}" to the Recycle Bin? This is reversible from there.`)) return;
       trashBtn.disabled = true;
@@ -1087,15 +1208,20 @@ function renderDuplicateGroup(group) {
       try {
         await window.api.trashAndDeletePhoto(photo.photo_id, photo.path);
         item.remove();
-        if (row.children.length <= 1) container.remove();
-        if (duplicatesViewEl.children.length === 0) {
+        if (row.children.length <= 1) {
+          const section = container.closest('.dup-section');
+          container.remove();
+          if (section && section.querySelectorAll('.dup-group').length === 0) section.remove();
+        }
+        if (duplicatesViewEl.querySelectorAll('.dup-group').length === 0) {
+          duplicatesViewEl.innerHTML = '';
           duplicatesEmptyEl.classList.remove('hidden');
           duplicatesViewEl.classList.add('hidden');
         }
       } catch (e) {
         alert(`Couldn't remove that photo: ${e}`);
         trashBtn.disabled = false;
-        trashBtn.textContent = '🗑 Recycle Bin';
+        trashBtn.textContent = photo.keep ? 'Remove anyway' : '🗑 Recycle Bin';
       }
     });
     item.appendChild(trashBtn);

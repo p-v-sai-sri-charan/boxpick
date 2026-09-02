@@ -435,6 +435,31 @@
   #diagnostics-body { font-size: 11px; line-height: 1.6; }
   #diagnostics-modal .modal-actions { flex-wrap: wrap; }
 
+  /* First-run model download overlay */
+  #model-setup-overlay {
+    position: fixed; inset: 0; z-index: 1100; display: none;
+    align-items: center; justify-content: center;
+    background: rgba(40, 28, 16, 0.55); backdrop-filter: blur(6px);
+  }
+  #model-setup-overlay.visible { display: flex; }
+  #model-setup-card {
+    background: var(--glass-bg-strong); border: 1px solid var(--glass-border);
+    border-radius: 18px; box-shadow: var(--glass-shadow);
+    padding: 30px 34px; max-width: 440px; text-align: center;
+  }
+  #model-setup-icon { font-size: 34px; margin-bottom: 6px; }
+  #model-setup-card h3 { margin: 0 0 8px; font-size: 18px; }
+  #model-setup-track {
+    height: 8px; border-radius: 999px; background: rgba(120, 90, 50, 0.18);
+    overflow: hidden; margin: 16px 0 8px;
+  }
+  #model-setup-bar {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, var(--orange), var(--orange-deep));
+    transition: width 0.25s ease;
+  }
+  #model-setup-text { font-size: 12px; min-height: 1em; }
+
   /* Startup error overlay */
   #startup-error-overlay {
     display: none; position: fixed; inset: 0; background: rgba(20, 12, 8, 0.6);
@@ -496,13 +521,20 @@
   #context-menu button:hover { background: rgba(255, 122, 61, 0.14); transform: none; }
 
   /* Duplicates view */
-  #duplicates-view { padding: 18px var(--gutter); max-width: var(--page-max); margin: 0 auto; display: flex; flex-direction: column; gap: 18px; }
+  #duplicates-view { padding: 18px var(--gutter); max-width: var(--page-max); margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
+  .dup-summary { padding: 12px 16px; font-size: 13px; color: var(--ink-soft); border-radius: 12px; }
+  .dup-summary strong { color: var(--ink); }
+  .dup-section { display: flex; flex-direction: column; gap: 12px; }
+  .dup-section-head h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
+  .dup-section-head p { margin: 3px 0 0; font-size: 12px; color: var(--ink-soft); }
+  .dup-count { font-size: 11px; font-weight: 700; color: var(--ink-soft); background: rgba(120, 90, 50, 0.12); border-radius: 20px; padding: 1px 8px; }
   .dup-group { padding: 14px; }
   .dup-group-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 10px; }
+  .dup-item.is-keeper img { outline: 2px solid rgba(76, 155, 90, 0.9); outline-offset: 2px; }
   .dup-row { display: flex; gap: 12px; flex-wrap: wrap; }
   .dup-item { position: relative; width: 140px; }
   .dup-item img { width: 140px; height: 110px; object-fit: cover; border-radius: 10px; display: block; background: rgba(120, 90, 50, 0.08); }
-  .dup-keep-badge { position: absolute; top: 6px; left: 6px; background: rgba(76, 155, 90, 0.92); color: #fff; font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 20px; text-transform: uppercase; }
+  .dup-keep-badge { position: absolute; top: 6px; left: 6px; right: 6px; background: rgba(76, 155, 90, 0.94); color: #fff; font-size: 9px; font-weight: 700; padding: 3px 7px; border-radius: 8px; line-height: 1.25; }
   .dup-trash-btn { width: 100%; margin-top: 6px; padding: 5px 8px; font-size: 11px; background: transparent; box-shadow: none; color: var(--ink-soft); border: 1px solid rgba(120, 90, 50, 0.25); }
   .dup-trash-btn:hover:not(:disabled) { background: #e0503a; color: #fff; border-color: #e0503a; }
 
@@ -701,18 +733,31 @@
       <div id="paywall-plans">
         <button id="paywall-monthly-btn" class="secondary">
           <span class="paywall-plan-name">Monthly</span>
-          <span class="paywall-plan-price">$4.99/mo</span>
+          <span class="paywall-plan-price" id="paywall-monthly-price">$4.99/mo</span>
         </button>
         <button id="paywall-annual-btn">
           <span class="paywall-plan-name">Annual <span class="paywall-save">save ~25%</span></span>
-          <span class="paywall-plan-price">$44.99/yr</span>
+          <span class="paywall-plan-price" id="paywall-annual-price">$44.99/yr</span>
         </button>
       </div>
+      <p class="modal-sub" id="paywall-provider-note" style="font-size:12px;margin-top:2px;"></p>
       <div id="paywall-error" class="modal-error hidden"></div>
       <div class="modal-actions">
         <button id="paywall-activate-btn" class="secondary">Already subscribed? Activate</button>
         <button id="paywall-close-btn" class="secondary">Not now</button>
       </div>
+    </div>
+  </div>
+
+  <!-- First-run model download -- the ~580 MB CLIP models aren't in the
+       installer; they're fetched once on first launch. -->
+  <div id="model-setup-overlay">
+    <div id="model-setup-card">
+      <div id="model-setup-icon">&#128229;</div>
+      <h3>Setting up BoxPick</h3>
+      <p class="modal-sub">Downloading the AI models (about 580&nbsp;MB). This happens only once -- after this, BoxPick works completely offline.</p>
+      <div id="model-setup-track"><div id="model-setup-bar"></div></div>
+      <p id="model-setup-text" class="modal-sub"></p>
     </div>
   </div>
 

@@ -40,10 +40,15 @@ function registerIpcHandlers(sidecar, getMainWindow) {
   ipcMain.handle('sidecar:licenseActivate', (event, email) =>
     sidecar.call('/license/activate', { method: 'POST', body: JSON.stringify({ email }) })
   );
-  ipcMain.handle('sidecar:licenseCheckout', async (event, emailAddr, plan) => {
+  ipcMain.handle('sidecar:licensePricing', (event, provider) => {
+    const qs = provider ? `?provider=${encodeURIComponent(provider)}` : '';
+    return sidecar.call(`/license/pricing${qs}`);
+  });
+
+  ipcMain.handle('sidecar:licenseCheckout', async (event, emailAddr, plan, provider) => {
     const { url } = await sidecar.call('/license/checkout', {
       method: 'POST',
-      body: JSON.stringify({ email: emailAddr, plan }),
+      body: JSON.stringify({ email: emailAddr, plan, ...(provider ? { provider } : {}) }),
     });
     await shell.openExternal(url);
     return { opened: true };
