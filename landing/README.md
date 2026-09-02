@@ -4,9 +4,11 @@ Single self-contained static page (`index.html` — inline CSS/JS, no build step
 Deployed to **Cloudflare Pages** at **getboxpick.com**.
 
 Files:
-- `index.html` — the page
+- `index.html` — the page (inline CSS/JS; JSON-LD for `SoftwareApplication` + `FAQPage` + `Organization` in the `<head>`)
 - `_redirects` — www → apex, `/download` → installer (Pages reads this)
-- `_headers` — basic security headers (Pages reads this)
+- `_headers` — security headers + cache-control (Pages reads this)
+- `robots.txt`, `sitemap.xml` — SEO. `sitemap.xml` lists just `/` (single page); update if that changes.
+- `favicon.png`, `logo.png` — icon + OG image
 
 ## Deploy
 
@@ -26,14 +28,16 @@ no build command — every push to `main` redeploys.
 
 ## Still to fill in
 
-1. **Download link.** `index.html` has `DOWNLOAD_URL = null` near the bottom of
-   the `<script>`; every "Download" button shows a *coming soon* state until
-   it's set. Point it at the GitHub Release asset (or `getboxpick.com/download`
-   once `_redirects` targets a real file). There is **no signed installer
-   yet** — see `../PRODUCTION_READINESS.md`.
-2. **`support@` / `hello@` inbox.** The footer links `mailto:hello@getboxpick.com`.
-   Set up Cloudflare Email Routing (free) to forward it to a real inbox.
-3. **OG image** — none set; add one for nicer link previews.
+1. **OG image.** `logo.png` (the app icon) is used as the social preview —
+   fine, but a purpose-built 1200×630 image would preview better.
+2. **Real prices.** The pricing section and the JSON-LD `offers` hardcode
+   $4.99 / $44.99 USD. Keep them in sync with the actual Stripe/Razorpay
+   amounts; INR is only described ("shown at checkout"), not stated.
+3. **Trial length** is written as "3 days" in the copy *and* the FAQ JSON-LD.
+   The real value is the worker's `TRIAL_DAYS` (`../trial-service/`) — if you
+   change it there, update this page too (it's just marketing copy, not wired).
+4. **`version` / installer size** in the `SoftwareApplication` JSON-LD
+   (`softwareVersion`, `fileSize`) — bump when they change.
 
 ## The domain, end to end
 
@@ -43,7 +47,8 @@ no build command — every push to `main` redeploys.
 |---|---|
 | `getboxpick.com`, `www` | this Pages project |
 | `api.getboxpick.com` | the licensing Worker (`trial-service/`, custom domain in `wrangler.toml`) |
-| `models.getboxpick.com` | the R2 bucket serving the CLIP model files (see `../MODELS.md`) |
+| `models.getboxpick.com` | R2 bucket `boxpick-models` — serves the CLIP model files (see `../MODELS.md`) |
+| `downloads.getboxpick.com` | same R2 bucket — serves the installer + `latest.yml` auto-update feed |
 | `hello@getboxpick.com` | Resend for sending (SPF/DKIM), Cloudflare Email Routing for receiving |
 
 ## Local preview
