@@ -1,0 +1,7 @@
+# Cloudflare Pages redirects.
+# www -> apex
+https://www.getboxpick.com/*  https://getboxpick.com/:splat  301
+# /download -> the installer once it exists; for now, the download section.
+# Replace with the GitHub Release URL after the first signed build:
+#   /download  https://github.com/p-v-sai-sri-charan/boxpick/releases/latest/download/BoxPick-Setup.exe  302
+/download  /#download  302
