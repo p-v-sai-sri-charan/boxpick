@@ -52,10 +52,11 @@ def get_profile() -> dict:
 
 @router.post("/system/profile")
 def set_profile(body: ProfileRequest) -> dict:
-    """Collected once on first launch. Stored only in the local config.json
-    -- the app is fully offline and there is no server yet to send this to
-    (licensing/billing is deferred, see the plan's M7), so this never leaves
-    the device."""
+    """Collected once on first launch. Stored in the local config.json, and
+    -- once LICENSING_SERVICE_URL is configured -- also pushed (best-effort)
+    to the licensing service so the install is counted and reachable for the
+    subscription confirmation email. Nothing about the user's photos is ever
+    part of this; only name / email / (optional) phone + app version + OS."""
     name = body.name.strip()
     email = body.email.strip()
     phone = (body.phone or "").strip() or None
@@ -70,7 +71,8 @@ def set_profile(body: ProfileRequest) -> dict:
         "collected_at": datetime.now(timezone.utc).isoformat(),
     }
     settings_module.set_profile(profile)
-    return {"profile": profile}
+    licensing_service.sync_install(force=True)
+    return {"profile": settings_module.get_profile()}
 
 
 @router.get("/system/diagnostics")

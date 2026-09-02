@@ -2,13 +2,37 @@ name = "boxpick-licensing"
 main = "src/index.js"
 compatibility_date = "2024-11-01"
 
+# Serve the worker at api.getboxpick.com (Cloudflare auto-provisions the DNS
+# record + TLS cert). Requires the getboxpick.com zone on this account.
+# The *.workers.dev URL keeps working alongside this.
+routes = [
+  { pattern = "api.getboxpick.com", custom_domain = true },
+]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "boxpick-licensing"
-database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"  # from `npm run db:create`, see README.md
+database_id = "0f5f3e1f-acc1-4627-a1a4-1c7153a10021"  # from `npm run db:create`, see README.md
 
-# Secrets -- set with `wrangler secret put <NAME>`, never committed here:
-#   STRIPE_SECRET_KEY      sk_test_... (or sk_live_... once you're actually launching)
-#   STRIPE_WEBHOOK_SECRET  whsec_... from the Stripe Dashboard webhook endpoint config
-#   STRIPE_PRICE_MONTHLY   Stripe Price ID for the $4.99/mo plan
-#   STRIPE_PRICE_ANNUAL    Stripe Price ID for the $44.99/yr plan
+# ---------------------------------------------------------------------------
+# Secrets are NOT set here. This file is committed to git.
+#
+#   Local dev  ->  trial-service/.dev.vars   (gitignored; `wrangler dev` reads it)
+#   Deployed   ->  `wrangler secret put <NAME>`   (encrypted, never in the repo)
+#
+# See BILLING.md for the full list + setup per provider. Summary:
+#
+# Stripe (non-India, USD) -- omit all to route everyone through Razorpay:
+#   STRIPE_SECRET_KEY  STRIPE_WEBHOOK_SECRET  STRIPE_PRICE_MONTHLY  STRIPE_PRICE_ANNUAL
+#
+# Razorpay (India, INR) -- omit all to route everyone through Stripe:
+#   RAZORPAY_KEY_ID  RAZORPAY_KEY_SECRET  RAZORPAY_WEBHOOK_SECRET
+#   RAZORPAY_PLAN_MONTHLY  RAZORPAY_PLAN_ANNUAL
+#
+# With BOTH configured: request.cf.country == "IN" -> Razorpay, else Stripe.
+#
+# Optional:
+#   EMAIL_API_KEY  Resend API key  -> enables the "subscription active" email
+#   EMAIL_FROM     verified sender, e.g. "BoxPick <hello@yourdomain.com>"
+#   ADMIN_TOKEN    any random string -> required in the x-admin-token header for GET /stats
+# ---------------------------------------------------------------------------

@@ -1,178 +1,48 @@
 /**
- * BoxPick licensing service -- the one piece of custom server infrastructure
- * the app needs. Deliberately tiny: "have we seen this device's trial
- * before, and when" plus a thin Stripe checkout/webhook relay so the app
- * never needs Stripe's secret key. No accounts, no dashboard, no business
- * logic beyond that.
+ * BoxPick licensing service — trial-start tracking (survives reinstall) plus
+ * a multi-provider checkout/webhook relay so the desktop app never holds a
+ * payment secret key.
+ *
+ * Payment providers:
+ *   - Stripe    for non-India customers (USD)
+ *   - Razorpay  for India customers (INR), detected via Cloudflare edge geo
+ *   - If only one provider's secrets are set, everyone uses that one
+ *     ("Stripe creds absent -> Razorpay only"). If neither, checkout 503s
+ *     and the app stays fail-open.
+ *   See src/lib/provider.js::resolveProvider.
  *
  * Routes:
- *   POST /trial/register        {device_id}            -> {trial_start}  (idempotent)
- *   GET  /trial/status          ?device_id=...          -> {trial_start} | 404
- *   POST /checkout              {email, plan}           -> {url}  (Stripe Checkout Session)
- *   GET  /checkout/success                              -> tiny static HTML page
- *   GET  /checkout/cancel                                -> tiny static HTML page
- *   POST /stripe/webhook                                 -> Stripe webhook receiver
- *   GET  /license/status        ?email=...               -> {status, plan, current_period_end} | {status: "none"}
+ *   POST /trial/register     {device_id}                  -> {trial_start}   (idempotent)
+ *   GET  /trial/status       ?device_id=                  -> {trial_start} | 404
+ *   POST /install/register   {device_id, name?, email?, phone?, app_version?, platform?} -> {ok}
+ *   GET  /stats              (x-admin-token header)        -> install / trial / subscription counts
+ *   GET  /pricing            [?provider=]                  -> {provider, currency, monthly, annual}
+ *   POST /checkout           {email, plan, provider?}      -> {url, provider}
+ *   GET  /checkout/success | /checkout/cancel             -> static HTML
+ *   POST /stripe/webhook                                   -> Stripe webhook receiver
+ *   POST /razorpay/webhook                                 -> Razorpay webhook receiver (also fires the confirmation email)
+ *   GET  /license/status     ?email=                       -> {status, plan, current_period_end} | {status:"none"}
+ *   GET  /providers                                        -> {stripe, razorpay} availability (debug)
+ *
+ * Optional secrets: EMAIL_API_KEY + EMAIL_FROM (Resend) enable the
+ * "subscription active" confirmation email; ADMIN_TOKEN guards /stats.
  */
 
-const PLAN_PRICE_ENV = { monthly: 'STRIPE_PRICE_MONTHLY', annual: 'STRIPE_PRICE_ANNUAL' };
+import { json, html } from './lib/http.js';
+import { PROVIDERS, providerAvailability, resolveProvider } from './lib/provider.js';
+import { upsertSubscription, upsertInstall } from './lib/db.js';
+import { sendSubscriptionConfirmation, emailConfigured } from './lib/email.js';
+import { SUCCESS_PAGE, CANCEL_PAGE } from './pages.js';
 
-function json(data, status = 200) {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: { 'content-type': 'application/json' },
-  });
-}
-
-function html(body, status = 200) {
-  return new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8' } });
-}
-
-const SUCCESS_PAGE = `<!doctype html><meta charset="utf-8">
-<title>BoxPick -- Subscribed</title>
-<body style="font-family:system-ui,sans-serif;background:#f6ecdd;color:#241d15;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-  <div style="text-align:center;max-width:420px;">
-    <h1 style="color:#e85f22;">You're all set</h1>
-    <p>Your BoxPick subscription is active. Go back to the app and click <b>Activate</b>, entering the same email you just checked out with.</p>
-    <p style="font-size:13px;opacity:0.7;">You can close this tab now.</p>
-  </div>
-</body>`;
-
-const CANCEL_PAGE = `<!doctype html><meta charset="utf-8">
-<title>BoxPick -- Checkout canceled</title>
-<body style="font-family:system-ui,sans-serif;background:#f6ecdd;color:#241d15;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;">
-  <div style="text-align:center;max-width:420px;">
-    <h1>Checkout canceled</h1>
-    <p>No charge was made. Close this tab and try again from BoxPick whenever you're ready.</p>
-  </div>
-</body>`;
-
-async function stripeApi(env, path, params) {
-  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: params.toString(),
-  });
-  const body = await res.json();
-  if (!res.ok) throw new Error(`Stripe API error (${path}): ${body.error?.message || res.status}`);
-  return body;
-}
-
-async function stripeGet(env, path) {
-  const res = await fetch(`https://api.stripe.com/v1/${path}`, {
-    headers: { Authorization: `Bearer ${env.STRIPE_SECRET_KEY}` },
-  });
-  const body = await res.json();
-  if (!res.ok) throw new Error(`Stripe API error (${path}): ${body.error?.message || res.status}`);
-  return body;
-}
-
-// Stripe signs webhooks as HMAC-SHA256 over "{timestamp}.{raw body}" using
-// the webhook secret -- verified manually via Web Crypto since the
-// stripe-node SDK's helper isn't usable in the Workers runtime.
-async function verifyStripeSignature(rawBody, sigHeader, secret) {
-  if (!sigHeader) return false;
-  const parts = Object.fromEntries(sigHeader.split(',').map((p) => p.split('=')));
-  if (!parts.t || !parts.v1) return false;
-  const key = await crypto.subtle.importKey(
-    'raw',
-    new TextEncoder().encode(secret),
-    { name: 'HMAC', hash: 'SHA-256' },
-    false,
-    ['sign']
-  );
-  const sigBuffer = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${parts.t}.${rawBody}`));
-  const expected = Array.from(new Uint8Array(sigBuffer))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-  return expected === parts.v1;
-}
-
-async function upsertSubscription(env, sub) {
-  const email = sub.metadata?.email || sub.customer_email;
-  if (!email) return; // nothing to key on -- shouldn't happen, client_reference_id/metadata always sets it
-  const plan =
-    sub.items?.data?.[0]?.price?.id === env.STRIPE_PRICE_ANNUAL
-      ? 'annual'
-      : sub.items?.data?.[0]?.price?.id === env.STRIPE_PRICE_MONTHLY
-        ? 'monthly'
-        : null;
-  await env.DB.prepare(
-    `INSERT INTO subscriptions (email, stripe_customer_id, stripe_subscription_id, status, plan, current_period_end, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(email) DO UPDATE SET
-       stripe_customer_id=excluded.stripe_customer_id,
-       stripe_subscription_id=excluded.stripe_subscription_id,
-       status=excluded.status,
-       plan=excluded.plan,
-       current_period_end=excluded.current_period_end,
-       updated_at=excluded.updated_at`
-  )
-    .bind(
-      email,
-      sub.customer,
-      sub.id,
-      sub.status,
-      plan,
-      sub.current_period_end ? new Date(sub.current_period_end * 1000).toISOString() : null,
-      new Date().toISOString()
-    )
-    .run();
-}
-
-async function handleWebhook(request, env) {
-  const rawBody = await request.text();
-  const sigHeader = request.headers.get('stripe-signature');
-  const valid = await verifyStripeSignature(rawBody, sigHeader, env.STRIPE_WEBHOOK_SECRET);
-  if (!valid) return json({ error: 'invalid signature' }, 400);
-
-  const event = JSON.parse(rawBody);
-
-  if (event.type === 'checkout.session.completed') {
-    const session = event.data.object;
-    if (session.mode === 'subscription' && session.subscription) {
-      const sub = await stripeGet(env, `subscriptions/${session.subscription}`);
-      // client_reference_id/customer_email set at checkout creation time;
-      // metadata.email is the more reliable of the two once set on the sub.
-      if (!sub.metadata?.email) sub.metadata = { ...sub.metadata, email: session.customer_details?.email || session.customer_email };
-      await upsertSubscription(env, sub);
-    }
-  } else if (event.type === 'customer.subscription.updated' || event.type === 'customer.subscription.deleted') {
-    await upsertSubscription(env, event.data.object);
-  }
-
-  return json({ received: true });
-}
-
-async function handleCheckout(request, env) {
-  const { email, plan } = await request.json();
-  if (!email || !PLAN_PRICE_ENV[plan]) return json({ error: 'email and plan ("monthly"|"annual") are required' }, 400);
-  const priceId = env[PLAN_PRICE_ENV[plan]];
-  const origin = new URL(request.url).origin;
-
-  const params = new URLSearchParams({
-    mode: 'subscription',
-    'line_items[0][price]': priceId,
-    'line_items[0][quantity]': '1',
-    customer_email: email,
-    client_reference_id: email,
-    success_url: `${origin}/checkout/success`,
-    cancel_url: `${origin}/checkout/cancel`,
-    'subscription_data[metadata][email]': email,
-  });
-
-  const session = await stripeApi(env, 'checkout/sessions', params);
-  return json({ url: session.url });
-}
+const VALID_PLANS = new Set(['monthly', 'annual']);
 
 async function handleTrialRegister(request, env) {
   const { device_id: deviceId } = await request.json();
   if (!deviceId) return json({ error: 'device_id is required' }, 400);
 
-  const existing = await env.DB.prepare('SELECT trial_start FROM trials WHERE device_id = ?').bind(deviceId).first();
+  const existing = await env.DB.prepare('SELECT trial_start FROM trials WHERE device_id = ?')
+    .bind(deviceId)
+    .first();
   if (existing) return json({ trial_start: existing.trial_start });
 
   const now = new Date().toISOString();
@@ -185,16 +55,107 @@ async function handleTrialRegister(request, env) {
 async function handleTrialStatus(request, env) {
   const deviceId = new URL(request.url).searchParams.get('device_id');
   if (!deviceId) return json({ error: 'device_id query param is required' }, 400);
-  const row = await env.DB.prepare('SELECT trial_start FROM trials WHERE device_id = ?').bind(deviceId).first();
+  const row = await env.DB.prepare('SELECT trial_start FROM trials WHERE device_id = ?')
+    .bind(deviceId)
+    .first();
   if (!row) return json({ error: 'not registered' }, 404);
   return json({ trial_start: row.trial_start });
+}
+
+async function handlePricing(request, env) {
+  const override = new URL(request.url).searchParams.get('provider') || undefined;
+  const provider = resolveProvider(env, request, { override });
+  if (!provider) return json({ error: 'no payment provider configured' }, 503);
+  const pricing = await PROVIDERS[provider].getPricing(env);
+  return json({ provider, ...pricing });
+}
+
+async function handleCheckout(request, env) {
+  const { email, plan, provider: override } = await request.json();
+  if (!email || !email.includes('@')) return json({ error: 'a valid email is required' }, 400);
+  if (!VALID_PLANS.has(plan)) return json({ error: 'plan must be "monthly" or "annual"' }, 400);
+
+  const provider = resolveProvider(env, request, { override });
+  if (!provider) return json({ error: 'no payment provider configured' }, 503);
+
+  const { url } = await PROVIDERS[provider].createCheckout(env, {
+    email,
+    plan,
+    originUrl: request.url,
+  });
+  return json({ url, provider });
+}
+
+async function handleInstallRegister(request, env) {
+  const body = await request.json();
+  if (!body || !body.device_id) return json({ error: 'device_id is required' }, 400);
+  await upsertInstall(env, body);
+  return json({ ok: true });
+}
+
+async function handleStats(request, env) {
+  if (!env.ADMIN_TOKEN || request.headers.get('x-admin-token') !== env.ADMIN_TOKEN) {
+    return json({ error: 'unauthorized' }, 401);
+  }
+  const one = async (sql) => (await env.DB.prepare(sql).first())?.n ?? 0;
+  const subs = await env.DB.prepare(
+    'SELECT provider, status, COUNT(*) AS n FROM subscriptions GROUP BY provider, status',
+  ).all();
+  return json({
+    installs: await one('SELECT COUNT(*) AS n FROM installs'),
+    installs_with_email: await one("SELECT COUNT(*) AS n FROM installs WHERE email IS NOT NULL"),
+    trials: await one('SELECT COUNT(*) AS n FROM trials'),
+    subscriptions: subs.results || [],
+  });
+}
+
+/** Fire the "subscription active" email once, keyed by subscriptions.email. */
+async function maybeSendConfirmation(env, sub) {
+  if (!sub || !sub.email || sub.status !== 'active' || !emailConfigured(env)) return;
+  const row = await env.DB.prepare('SELECT confirmation_sent_at FROM subscriptions WHERE email = ?')
+    .bind(sub.email)
+    .first();
+  if (row && row.confirmation_sent_at) return;
+  const who = await env.DB.prepare(
+    'SELECT name FROM installs WHERE email = ? ORDER BY updated_at DESC LIMIT 1',
+  )
+    .bind(sub.email)
+    .first();
+  const res = await sendSubscriptionConfirmation(env, {
+    to: sub.email,
+    name: who?.name,
+    plan: sub.plan,
+    provider: sub.provider,
+    currentPeriodEnd: sub.currentPeriodEnd,
+  });
+  if (res.sent) {
+    await env.DB.prepare('UPDATE subscriptions SET confirmation_sent_at = ? WHERE email = ?')
+      .bind(new Date().toISOString(), sub.email)
+      .run();
+  }
+}
+
+async function handleWebhook(request, env, providerName) {
+  const provider = PROVIDERS[providerName];
+  if (!provider.isConfigured(env)) return json({ error: `${providerName} not configured` }, 503);
+
+  const rawBody = await request.text();
+  const ok = await provider.verifyWebhook(env, rawBody, request.headers);
+  if (!ok) return json({ error: 'invalid signature' }, 400);
+
+  const result = await provider.parseWebhookEvent(env, rawBody);
+  if (result.handled) {
+    await upsertSubscription(env, result.subscription);
+    await maybeSendConfirmation(env, result.subscription);
+  }
+  return json({ received: true });
 }
 
 async function handleLicenseStatus(request, env) {
   const email = new URL(request.url).searchParams.get('email');
   if (!email) return json({ error: 'email query param is required' }, 400);
   const row = await env.DB.prepare(
-    'SELECT status, plan, current_period_end FROM subscriptions WHERE email = ?'
+    'SELECT status, plan, current_period_end, provider FROM subscriptions WHERE email = ?',
   )
     .bind(email)
     .first();
@@ -205,15 +166,23 @@ async function handleLicenseStatus(request, env) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    const { pathname } = url;
+    const post = request.method === 'POST';
+    const get = request.method === 'GET';
     try {
-      if (request.method === 'POST' && url.pathname === '/trial/register') return await handleTrialRegister(request, env);
-      if (request.method === 'GET' && url.pathname === '/trial/status') return await handleTrialStatus(request, env);
-      if (request.method === 'POST' && url.pathname === '/checkout') return await handleCheckout(request, env);
-      if (request.method === 'GET' && url.pathname === '/checkout/success') return html(SUCCESS_PAGE);
-      if (request.method === 'GET' && url.pathname === '/checkout/cancel') return html(CANCEL_PAGE);
-      if (request.method === 'POST' && url.pathname === '/stripe/webhook') return await handleWebhook(request, env);
-      if (request.method === 'GET' && url.pathname === '/license/status') return await handleLicenseStatus(request, env);
-      if (url.pathname === '/health') return json({ status: 'ok' });
+      if (post && pathname === '/trial/register') return await handleTrialRegister(request, env);
+      if (get && pathname === '/trial/status') return await handleTrialStatus(request, env);
+      if (post && pathname === '/install/register') return await handleInstallRegister(request, env);
+      if (get && pathname === '/stats') return await handleStats(request, env);
+      if (get && pathname === '/pricing') return await handlePricing(request, env);
+      if (post && pathname === '/checkout') return await handleCheckout(request, env);
+      if (get && pathname === '/checkout/success') return html(SUCCESS_PAGE);
+      if (get && pathname === '/checkout/cancel') return html(CANCEL_PAGE);
+      if (post && pathname === '/stripe/webhook') return await handleWebhook(request, env, 'stripe');
+      if (post && pathname === '/razorpay/webhook') return await handleWebhook(request, env, 'razorpay');
+      if (get && pathname === '/license/status') return await handleLicenseStatus(request, env);
+      if (get && pathname === '/providers') return json(providerAvailability(env));
+      if (pathname === '/health') return json({ status: 'ok' });
       return json({ error: 'not found' }, 404);
     } catch (e) {
       return json({ error: String(e && e.message ? e.message : e) }, 500);
