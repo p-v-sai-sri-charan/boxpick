@@ -6,11 +6,16 @@
 <title>BoxPick — Find any photo by describing it. 100% on your device.</title>
 <meta name="description" content="BoxPick is a private, offline photo search app. Search your whole photo library by natural language, faces, places, moods and document text — every AI model runs on your computer. Nothing is uploaded.">
 <meta name="theme-color" content="#ff7a3d">
+<link rel="icon" type="image/png" href="/favicon.png">
+<link rel="apple-touch-icon" href="/logo.png">
 
 <meta property="og:title" content="BoxPick — private, offline photo search">
 <meta property="og:description" content="Search your photos by describing them. Faces, places, moods, document text — all on-device. No cloud, no account for search, nothing uploaded.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://getboxpick.com/">
+<meta property="og:image" content="https://getboxpick.com/logo.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://getboxpick.com/logo.png">
 <link rel="canonical" href="https://getboxpick.com/">
 
 <style>
@@ -85,8 +90,9 @@
     border-bottom:1px solid var(--border);
   }
   .nav-inner{display:flex; align-items:center; justify-content:space-between; gap:16px; padding-block:14px}
-  .brand{display:flex; align-items:center; gap:10px; font-weight:800; font-size:1.15rem; text-decoration:none}
-  .brand .dot{width:11px; height:11px; border-radius:50%; background:var(--orange); box-shadow:0 0 0 4px rgba(255,122,61,.22)}
+  .brand{display:flex; align-items:center; gap:9px; font-weight:800; font-size:1.15rem; text-decoration:none}
+  .brand-logo{border-radius:7px; display:block}
+  .m-brand .brand-logo{width:20px; height:20px}
   .nav-links{display:flex; align-items:center; gap:26px}
   .nav-links a{font-size:.92rem; font-weight:600; color:var(--ink-soft); text-decoration:none}
   .nav-links a:hover{color:var(--ink)}
@@ -113,7 +119,7 @@
   .mock-bar{display:flex; align-items:center; gap:8px; padding:12px 14px; border-bottom:1px solid var(--border)}
   .mock-bar i{width:11px; height:11px; border-radius:50%; background:var(--border-strong); display:block}
   .mock-bar .m-brand{margin-left:8px; display:flex; align-items:center; gap:7px; font-weight:800; font-size:.9rem}
-  .mock-bar .m-brand .dot{width:8px;height:8px;border-radius:50%;background:var(--orange)}
+
   .mock-body{padding:16px}
   .mock-search{
     display:flex; align-items:center; gap:10px; padding:12px 14px; border-radius:11px;
@@ -227,7 +233,7 @@
 
 <header class="nav">
   <div class="wrap nav-inner">
-    <a class="brand" href="#top"><span class="dot"></span>BoxPick</a>
+    <a class="brand" href="#top"><img class="brand-logo" src="/favicon.png" alt="" width="26" height="26">BoxPick</a>
     <nav class="nav-links">
       <a href="#features">Features</a>
       <a href="#how">How it works</a>
@@ -258,7 +264,7 @@
     <div class="mock reveal" aria-hidden="true">
       <div class="mock-bar">
         <i></i><i></i><i></i>
-        <span class="m-brand"><span class="dot"></span>BoxPick</span>
+        <span class="m-brand"><img class="brand-logo" src="/favicon.png" alt="" width="26" height="26">BoxPick</span>
       </div>
       <div class="mock-body">
         <div class="mock-search">
@@ -355,13 +361,14 @@
     <h2 style="margin-top:12px">Get BoxPick for your computer</h2>
     <p class="muted" style="max-width:44ch; margin:12px auto 0">Install, point it at a folder, and start searching. The 14-day trial begins on first launch.</p>
     <div class="cta-row">
-      <a class="btn btn-primary" data-download href="#">
+      <a class="btn btn-primary" data-download href="/download">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg>
         Download for Windows
       </a>
       <span class="btn btn-ghost is-soon">macOS <small>— coming soon</small></span>
     </div>
-    <p class="req">Windows 10 or 11, 64-bit · ~350 MB installer · needs disk space for the photo index (roughly 1–2 GB per 100k photos)</p>
+    <p class="req">Windows 10 or 11, 64-bit · ~250 MB installer · first launch downloads ~580 MB of AI models (one time, then fully offline)</p>
+    <p class="req" style="margin-top:8px">BoxPick isn't code-signed yet, so Windows may show a “Windows protected your PC” prompt — click <strong>More info → Run anyway</strong>. This goes away as more people install.</p>
   </div>
 </section>
 
@@ -387,12 +394,10 @@
 
 <script>
   // --- Download link ---------------------------------------------------
-  // Set this to the real installer URL once a signed Windows build exists
-  // (GitHub Releases asset, VPS /downloads path, or object storage).
-  // While null, every "Download" control shows a "coming soon" state.
-  var DOWNLOAD_URL = null; // set to the signed installer once it exists, e.g.
-  //   "https://github.com/p-v-sai-sri-charan/boxpick/releases/latest/download/BoxPick-Setup.exe"
-  //   or "https://getboxpick.com/download"
+  // "/download" is a Cloudflare Pages redirect (see _redirects) pointing at
+  // the installer on R2. Bump the version there, not here. Set to null to
+  // put every "Download" control back into a "coming soon" state.
+  var DOWNLOAD_URL = "/download";
 
   document.querySelectorAll('[data-download]').forEach(function(el){
     if (DOWNLOAD_URL){

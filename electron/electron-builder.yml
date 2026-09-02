@@ -1,8 +1,12 @@
 appId: com.boxpick.app
 productName: BoxPick
+copyright: © BoxPick
 directories:
   output: release
   buildResources: build
+
+# build/icon.ico is auto-detected for Windows; set explicitly for clarity.
+icon: build/icon.ico
 
 files:
   - src/**/*
@@ -30,6 +34,7 @@ extraResources:
     to: models-manifest.json
 
 win:
+  icon: build/icon.ico
   target:
     - target: nsis
       arch:
@@ -44,6 +49,8 @@ nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
 
 mac:
   target:
