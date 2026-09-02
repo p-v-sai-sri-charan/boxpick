@@ -124,8 +124,21 @@ class SidecarManager {
       env: launch.env,
     });
 
-    this.proc.stdout.on('data', (d) => process.stdout.write(`[sidecar] ${d}`));
-    this.proc.stderr.on('data', (d) => process.stderr.write(`[sidecar] ${d}`));
+    // Mirror the sidecar's own stdout/stderr to a file -- in a packaged GUI
+    // app process.stdout goes nowhere, so a Python-side crash (import error,
+    // bad model file) is otherwise invisible. Best-effort.
+    let sidecarLog = null;
+    try {
+      if (this.appDataDir) {
+        const logDir = path.join(this.appDataDir, 'logs');
+        fs.mkdirSync(logDir, { recursive: true });
+        sidecarLog = fs.createWriteStream(path.join(logDir, 'sidecar.log'), { flags: 'a' });
+        sidecarLog.write(`\n--- ${new Date().toISOString()} spawn ${launch.command} ---\n`);
+      }
+    } catch { /* logging is a convenience */ }
+
+    this.proc.stdout.on('data', (d) => { process.stdout.write(`[sidecar] ${d}`); if (sidecarLog) sidecarLog.write(d); });
+    this.proc.stderr.on('data', (d) => { process.stderr.write(`[sidecar] ${d}`); if (sidecarLog) sidecarLog.write(d); });
     this.proc.on('exit', (code) => {
       this._log(`sidecar exited with code ${code}`);
       this.proc = null;

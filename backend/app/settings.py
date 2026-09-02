@@ -32,9 +32,9 @@ _lock = threading.Lock()
 #   _first_seen / _max_seen : see app/licensing/service.py (clock-rollback
 #             and offline-abuse guards). Covered by _sig.
 # ---------------------------------------------------------------------------
-_STATE_KEY = bytes.fromhex(
-    "b7f3a1c92e64d08f5a4c1b8e37260d9f4a8c5e2f1937b6a0d4c8e5f291a76b3c0"
-)
+# 32-byte HMAC key, derived from a fixed seed so there's no hex-length
+# footgun. Obfuscation-grade -- baked into the frozen binary either way.
+_STATE_KEY = hashlib.sha256(b"boxpick.license-state.v2.7f3a9c1e").digest()
 _STATE_VERSION = 2
 
 
