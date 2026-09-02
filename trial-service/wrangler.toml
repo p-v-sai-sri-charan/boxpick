@@ -42,5 +42,5 @@ database_id = "0f5f3e1f-acc1-4627-a1a4-1c7153a10021"  # from `npm run db:create`
 #   TRIAL_DAYS     trial length in days (default 14). Change + redeploy to
 #                  apply to every install, no app rebuild.
 [vars]
-TRIAL_DAYS = "14"
+TRIAL_DAYS = "3"
 # ---------------------------------------------------------------------------

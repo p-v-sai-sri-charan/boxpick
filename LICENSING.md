@@ -1,7 +1,8 @@
 # Licensing & billing (M7)
 
-14-day free trial (server-controlled — see [Trial length](#trial-length-is-server-controlled)),
-then a subscription (monthly or annual). Payments go through
+Free trial (length server-controlled via `TRIAL_DAYS`, currently 3 days — see
+[Trial length](#trial-length-is-server-controlled)), then a subscription
+(monthly or annual). Payments go through
 **Stripe** for customers outside India and **Razorpay** for customers in India
 (INR), auto-selected by the licensing worker; if only one provider is
 configured, everyone uses it. This is the one part of BoxPick that isn't fully
