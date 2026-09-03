@@ -1,7 +1,7 @@
 {
   "name": "boxpick",
   "productName": "BoxPick",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "description": "BoxPick -- local AI photo search",
   "main": "src/main/index.js",
