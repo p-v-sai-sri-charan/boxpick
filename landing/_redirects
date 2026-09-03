@@ -2,4 +2,4 @@
 # www -> apex
 https://www.getboxpick.com/*  https://getboxpick.com/:splat  301
 # Installer download. Bump the version here on each release.
-/download  https://downloads.getboxpick.com/BoxPick-Setup-0.1.1.exe  302
+/download  https://downloads.getboxpick.com/BoxPick-Setup-0.1.2.exe  302

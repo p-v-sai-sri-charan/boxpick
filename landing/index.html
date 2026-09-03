@@ -8,10 +8,10 @@
 <meta name="theme-color" content="#ff7a3d" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#151210" media="(prefers-color-scheme: dark)">
 
-<title>BoxPick — Find any photo by describing it. 100% on your device.</title>
-<meta name="description" content="BoxPick is a private, offline photo-search app for Windows. Search your entire library by natural language, faces, places, moods and the text inside documents — every AI model runs on your computer. Nothing is ever uploaded.">
+<title>BoxPick — Find duplicate photos, reclaim disk space, search text in images</title>
+<meta name="description" content="BoxPick scans your Windows photo library for duplicates across four tiers, shows you exactly how many GB you can reclaim, and makes the text inside your photos — receipts, screenshots, whiteboards — searchable. Runs entirely on your PC.">
 <meta name="author" content="BoxPick">
-<meta name="keywords" content="photo search, offline photo search, private photo app, local AI photo search, find photos by description, face search, duplicate photo finder, on-device AI, CLIP photo search, photo organizer Windows">
+<meta name="keywords" content="duplicate photo finder windows, reclaim disk space photos, find duplicate pictures, OCR photo search, search text in images, photo library cleanup, offline photo organizer, on-device AI photo search, RAW JPEG duplicate, burst frame cleanup">
 <link rel="canonical" href="https://getboxpick.com/">
 
 <link rel="icon" type="image/png" href="/favicon.png">
@@ -20,16 +20,16 @@
 <link rel="dns-prefetch" href="https://downloads.getboxpick.com">
 
 <meta property="og:site_name" content="BoxPick">
-<meta property="og:title" content="BoxPick — private, offline photo search">
-<meta property="og:description" content="Search your photos by describing them. Faces, places, moods, document text — all on-device. No cloud, no account for search, nothing uploaded.">
+<meta property="og:title" content="BoxPick — find duplicate photos, reclaim disk space, search text in images">
+<meta property="og:description" content="Four-tier duplicate detection with a live 'reclaim X GB' figure, plus OCR search over the text inside your photos. Entirely on your PC — no account, no upload.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://getboxpick.com/">
 <meta property="og:image" content="https://getboxpick.com/logo.png">
 <meta property="og:image:alt" content="BoxPick app icon">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="BoxPick — private, offline photo search">
-<meta name="twitter:description" content="Search your photos by describing them. Faces, places, moods, document text — all on-device. Nothing uploaded.">
+<meta name="twitter:title" content="BoxPick — find duplicate photos, reclaim disk space, search text in images">
+<meta name="twitter:description" content="Four-tier duplicate detection with a live 'reclaim X GB' figure, plus OCR search over the text inside your photos. Runs entirely on your PC.">
 <meta name="twitter:image" content="https://getboxpick.com/logo.png">
 
 <script type="application/ld+json">
@@ -58,36 +58,44 @@
       "name": "BoxPick",
       "operatingSystem": "Windows 10, Windows 11",
       "applicationCategory": "MultimediaApplication",
-      "applicationSubCategory": "Photo search & organization",
+      "applicationSubCategory": "Photo library cleanup & search",
       "downloadUrl": "https://getboxpick.com/download",
-      "softwareVersion": "0.1.1",
+      "softwareVersion": "0.1.2",
       "fileSize": "250MB",
       "publisher": { "@id": "https://getboxpick.com/#org" },
-      "description": "A fully local, offline-first desktop app that indexes photos anywhere on disk and makes them searchable by natural language, faces, places, moods, time and document text — using on-device AI only.",
+      "description": "A Windows desktop app that finds duplicate photos across four detection tiers, reports how much disk space you can reclaim, and makes the text inside images searchable with on-device OCR. Also does natural-language, mood, face and place search. Runs entirely on the local machine.",
       "featureList": [
+        "Four-tier duplicate detection (exact, re-saved, same-shot renditions, same moment)",
+        "Reclaimable-space estimate with a transparent suggested keeper",
+        "On-device OCR search over receipts, screenshots, whiteboards and slides",
+        "Mood classification",
         "Natural-language photo search",
         "On-device face detection and clustering",
         "Offline reverse-geocoded places",
-        "Mood classification",
-        "On-device OCR for document text",
-        "Four-tier duplicate finder",
         "On This Day",
         "Hand-made collections"
       ],
       "offers": [
         {
           "@type": "Offer",
-          "name": "Monthly subscription",
+          "name": "Monthly",
           "price": "4.99",
           "priceCurrency": "USD",
-          "description": "After a 3-day free trial. Regional pricing (₹ for India) shown at checkout."
+          "description": "After a 3-day free trial. Includes ongoing AI-model updates. Regional pricing (₹ for India) shown at checkout."
         },
         {
           "@type": "Offer",
-          "name": "Annual subscription",
+          "name": "Annual",
           "price": "44.99",
           "priceCurrency": "USD",
-          "description": "After a 3-day free trial. Two months free versus monthly."
+          "description": "After a 3-day free trial. Two months free versus monthly. Includes ongoing AI-model updates."
+        },
+        {
+          "@type": "Offer",
+          "name": "Lifetime",
+          "price": "89",
+          "priceCurrency": "USD",
+          "description": "One-time. The app and its current models are yours to keep; includes one year of AI-model updates, then updates are optional."
         }
       ]
     },
@@ -97,38 +105,43 @@
       "mainEntity": [
         {
           "@type": "Question",
+          "name": "Why pay for this when digiKam and other free tools exist?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Free tools handle exact-copy duplicates (same file hash) and basic tagging well. BoxPick adds three more duplicate tiers — re-saved/resized copies, the same shutter press saved as different files like RAW+JPEG, and near-identical frames from one moment — each with a transparent suggested keeper and a running reclaimable-GB figure. It also does OCR search over the text inside your photos and mood sorting, which the free options don't. If exact-copy dedupe and manual albums are all you need, a free tool is the right call." }
+        },
+        {
+          "@type": "Question",
+          "name": "Is the duplicate finder safe to trust?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It never deletes anything on its own. It groups suspected duplicates, marks one as the suggested keeper and shows why it was chosen (resolution, file size, whether it has capture date and GPS). You confirm each removal, and removed files go to the Windows Recycle Bin, not a permanent delete — so anything you didn't mean to remove is one click away." }
+        },
+        {
+          "@type": "Question",
+          "name": "Why does Windows show a \"Windows protected your PC\" warning when I install?",
+          "acceptedAnswer": { "@type": "Answer", "text": "The installer isn't code-signed with an extended-validation certificate yet, so Microsoft SmartScreen flags it as \"unrecognized\" until enough people have installed it. Click \"More info\", then \"Run anyway\". The warning is about installer reputation, not a virus detection. Signed builds are on the way and the prompt will disappear." }
+        },
+        {
+          "@type": "Question",
           "name": "Do my photos get uploaded anywhere?",
-          "acceptedAnswer": { "@type": "Answer", "text": "No. All indexing and search happens on your machine. The only network traffic the app ever makes is the licensing check, which sends a hashed device ID and (after you subscribe) your email — nothing about your photos." }
+          "acceptedAnswer": { "@type": "Answer", "text": "No. All indexing, duplicate detection, OCR and search happen on your machine. The only network traffic is a periodic licensing check that sends a hashed device ID and, once you subscribe, your email — nothing about your photos." }
         },
         {
           "@type": "Question",
           "name": "Does it work without internet?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Yes, completely — for indexing and every kind of search. The licensing check has an offline grace period, so a flight or an outage will not lock you out." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes, completely. The first launch downloads the AI models once (about 580 MB); after that everything runs offline. The licensing check has an offline grace period so a flight or an outage won't lock you out." }
         },
         {
           "@type": "Question",
-          "name": "What AI models does it use?",
-          "acceptedAnswer": { "@type": "Answer", "text": "A CLIP vision-language model for semantic search and moods, a compact face detector and recognizer for people, and an on-device OCR engine for document text. They run via ONNX Runtime on CPU, with optional GPU acceleration." }
+          "name": "How long does indexing a large library take?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Roughly a few hours for 50,000 photos on a typical quad-core CPU, faster with a DirectX 12 GPU. It runs in the background, shows live progress, and is fully resumable — close the app mid-scan and it picks up where it left off. Duplicate detection and search work on whatever has been indexed so far." }
         },
         {
           "@type": "Question",
-          "name": "Will it modify or delete my photos?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Never automatically. It only reads your files. The duplicate finder's move-to-Recycle-Bin is the single action that touches a file, it is always your explicit click, and it is reversible from the Recycle Bin." }
+          "name": "Will it modify or move my original photos?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Only when you explicitly remove a duplicate, and that sends the file to the Recycle Bin. Nothing else ever writes to your files — the index is a separate database, and your folders are left exactly as they are." }
         },
         {
           "@type": "Question",
           "name": "Does it support RAW files?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not yet — JPEG, PNG, HEIC/HEIF, TIFF and WebP today. RAW support is planned; the duplicate finder is already built to pair a RAW with its out-of-camera JPEG once RAW decoding lands." }
-        },
-        {
-          "@type": "Question",
-          "name": "How long is the free trial?",
-          "acceptedAnswer": { "@type": "Answer", "text": "3 days from first launch, with no account needed. When it ends, starting a new search or indexing a new folder asks you to subscribe — everything already indexed stays usable." }
-        },
-        {
-          "@type": "Question",
-          "name": "How big does the index get?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Roughly 1-2 GB per 100,000 photos, stored in one database file on your drive. Your original photos are untouched and not copied." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Not yet — JPEG, PNG, HEIC/HEIF, TIFF and WebP today. RAW support is planned; the duplicate finder already pairs a RAW with its out-of-camera JPEG by EXIF once RAW decoding lands." }
         }
       ]
     }
@@ -147,10 +160,12 @@
     --shadow:0 10px 34px rgba(120,80,30,.13);
     --shadow-lg:0 34px 80px -26px rgba(120,80,30,.36);
     --ok:#1f7a4d; --ok-bg:#e9f7ef;
+    --warn:#9a6b12; --warn-bg:#fdf3e0; --warn-border:rgba(154,107,18,.32);
     --radius:18px; --radius-sm:12px;
     --page:1140px;
     --gutter:clamp(16px,4vw,34px);
     --font:"Segoe UI Variable","Segoe UI",system-ui,-apple-system,"SF Pro Text","Roboto",Helvetica,Arial,sans-serif;
+    --mono:"Cascadia Code","Cascadia Mono",ui-monospace,"SF Mono","Consolas",monospace;
   }
   @media (prefers-color-scheme:dark){
     :root{
@@ -162,6 +177,7 @@
       --shadow:0 10px 34px rgba(0,0,0,.42);
       --shadow-lg:0 34px 80px -26px rgba(0,0,0,.62);
       --ok:#4fd489; --ok-bg:#0f2418;
+      --warn:#e5b45f; --warn-bg:#2a2010; --warn-border:rgba(229,180,95,.28);
       --orange-soft:rgba(255,122,61,.16);
     }
   }
@@ -180,8 +196,8 @@
     overflow-x:hidden;
   }
   h1,h2,h3{line-height:1.12; letter-spacing:-.022em; margin:0; text-wrap:balance}
-  h1{font-size:clamp(2.3rem,5.6vw,4rem); font-weight:800}
-  h2{font-size:clamp(1.7rem,3.6vw,2.6rem); font-weight:770}
+  h1{font-size:clamp(2.1rem,5vw,3.5rem); font-weight:800}
+  h2{font-size:clamp(1.7rem,3.6vw,2.5rem); font-weight:770}
   h3{font-size:1.14rem; font-weight:700; letter-spacing:-.015em}
   p{margin:0; text-wrap:pretty}
   a{color:inherit}
@@ -223,68 +239,83 @@
   .nav-inner{display:flex; align-items:center; justify-content:space-between; gap:16px; padding-block:13px}
   .brand{display:flex; align-items:center; gap:10px; font-weight:800; font-size:1.16rem; text-decoration:none; letter-spacing:-.02em}
   .brand-logo{border-radius:8px; display:block}
-  .nav-links{display:flex; align-items:center; gap:28px}
+  .nav-links{display:flex; align-items:center; gap:26px}
   .nav-links a{font-size:.92rem; font-weight:600; color:var(--ink-soft); text-decoration:none; transition:color .15s ease}
   .nav-links a:hover{color:var(--ink)}
-  @media (max-width:780px){ .nav-links a:not(.btn){display:none} }
+  @media (max-width:820px){ .nav-links a:not(.btn){display:none} }
 
   section{padding-block:clamp(48px,6.5vw,86px)}
-  .lead{font-size:clamp(1.05rem,1.6vw,1.2rem); max-width:46ch; color:var(--ink-soft)}
+  .lead{font-size:clamp(1.05rem,1.6vw,1.2rem); max-width:48ch; color:var(--ink-soft)}
 
   /* hero */
-  .hero{padding-top:clamp(44px,7vw,88px)}
-  .hero-grid{display:grid; grid-template-columns:1.04fr .96fr; gap:clamp(32px,5vw,68px); align-items:center}
-  @media (max-width:920px){ .hero-grid{grid-template-columns:1fr} }
-  .hero h1{margin-top:20px}
-  .hero .lead{margin-top:22px}
-  .cta-row{display:flex; flex-wrap:wrap; gap:14px; margin-top:32px}
+  .hero{padding-top:clamp(40px,6vw,76px)}
+  .hero-grid{display:grid; grid-template-columns:1.04fr .96fr; gap:clamp(32px,5vw,64px); align-items:center}
+  @media (max-width:960px){ .hero-grid{grid-template-columns:1fr} }
+  .hero h1{margin-top:18px}
+  .hero .lead{margin-top:20px; max-width:40ch}
+  .hero .sub{margin-top:14px; font-size:.98rem; color:var(--ink-faint); max-width:44ch}
+  .cta-row{display:flex; flex-wrap:wrap; gap:14px; margin-top:30px}
   .cta-note{margin-top:16px; font-size:.86rem; color:var(--ink-faint); display:flex; align-items:center; gap:8px; flex-wrap:wrap}
   .cta-note svg{color:var(--ok)}
 
-  /* app mockup */
+  /* app mockup — duplicates / reclaim */
   .mock{
     border-radius:var(--radius); border:1px solid var(--glass-border);
     background:var(--glass); backdrop-filter:blur(20px) saturate(170%); -webkit-backdrop-filter:blur(20px) saturate(170%);
-    box-shadow:var(--shadow-lg); overflow:hidden; transform:rotate(.5deg);
-    position:relative;
+    box-shadow:var(--shadow-lg); overflow:hidden; transform:rotate(.4deg); position:relative;
   }
   .mock::after{content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; box-shadow:inset 0 1px 0 rgba(255,255,255,.4)}
   .mock-bar{display:flex; align-items:center; gap:8px; padding:12px 15px; border-bottom:1px solid var(--border)}
   .mock-bar i{width:11px; height:11px; border-radius:50%; background:var(--border-strong); display:block}
   .mock-bar .m-brand{margin-left:9px; display:flex; align-items:center; gap:8px; font-weight:800; font-size:.9rem}
-  .mock-body{padding:17px}
-  .mock-search{
-    display:flex; align-items:center; gap:10px; padding:13px 15px; border-radius:11px;
-    background:var(--surface); border:1px solid var(--border-strong); font-size:.93rem;
-  }
-  .mock-search svg{flex:none; opacity:.6}
-  .mock-search .caret{width:1.5px;height:1.05em;background:var(--orange);animation:blink 1.1s step-end infinite}
-  @keyframes blink{50%{opacity:0}}
-  .mock-tabs{display:flex; gap:15px; margin:15px 2px 13px; font-size:.77rem; font-weight:600; color:var(--ink-faint); flex-wrap:wrap}
+  .mock-body{padding:16px 17px 18px}
+  .mock-tabs{display:flex; gap:14px; margin:0 2px 14px; font-size:.76rem; font-weight:600; color:var(--ink-faint); flex-wrap:wrap}
   .mock-tabs b{color:var(--orange-deep)}
-  .mock-grid{display:grid; grid-template-columns:repeat(4,1fr); gap:8px}
-  .mock-grid span{aspect-ratio:1; border-radius:9px; display:block}
-  .g1{background:linear-gradient(135deg,#ffb27a,#ff7a3d)}
-  .g2{background:linear-gradient(135deg,#8fc3ff,#4f7fe8)}
-  .g3{background:linear-gradient(135deg,#ffd98f,#f0a63a)}
-  .g4{background:linear-gradient(135deg,#a8e6c0,#3fb98a)}
-  .g5{background:linear-gradient(135deg,#d7b8ff,#8f5ee8)}
-  .g6{background:linear-gradient(135deg,#ffa8b0,#e8506a)}
+  .reclaim{
+    border-radius:13px; padding:16px 18px; border:1px solid var(--orange);
+    background:linear-gradient(135deg, var(--orange-soft), transparent 80%), var(--surface);
+  }
+  .reclaim .big{font-size:2.1rem; font-weight:800; letter-spacing:-.03em; line-height:1}
+  .reclaim .cap{margin-top:6px; font-size:.82rem; color:var(--ink-soft)}
+  .dupgrp{margin-top:12px; border:1px solid var(--border); border-radius:12px; overflow:hidden}
+  .dup-row{display:flex; align-items:center; gap:11px; padding:11px 13px; font-size:.82rem}
+  .dup-row + .dup-row{border-top:1px solid var(--border)}
+  .dup-thumb{width:34px; height:34px; border-radius:7px; flex:none}
+  .t1{background:linear-gradient(135deg,#ffb27a,#ff7a3d)} .t2{background:linear-gradient(135deg,#8fc3ff,#4f7fe8)}
+  .dup-row .meta{flex:1; min-width:0}
+  .dup-row .name{display:block; font-weight:650; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .dup-row .why{display:block; color:var(--ink-faint); font-size:.72rem; line-height:1.35; margin-top:2px}
+  .pill{font-size:.66rem; font-weight:750; text-transform:uppercase; letter-spacing:.05em; padding:3px 7px; border-radius:20px; flex:none}
+  .pill.keep{background:var(--ok-bg); color:var(--ok)}
+  .pill.dup{background:var(--orange-soft); color:var(--orange-deep)}
   .mock-note{margin-top:11px;font-size:.72rem;color:var(--ink-faint);text-align:center}
 
   /* trust strip */
   .strip{border-block:1px solid var(--border); background:color-mix(in srgb,var(--surface) 70%, transparent)}
-  .strip .wrap{display:flex; flex-wrap:wrap; gap:12px 36px; justify-content:center; padding-block:22px; font-weight:640; font-size:.92rem}
+  .strip .wrap{display:flex; flex-wrap:wrap; gap:12px 34px; justify-content:center; padding-block:22px; font-weight:640; font-size:.9rem}
   .strip span{display:inline-flex; align-items:center; gap:9px}
   .strip svg{color:var(--orange-deep); flex:none}
 
   /* section intro */
-  .s-head{max-width:56ch}
+  .s-head{max-width:60ch}
   .s-head h2{margin-top:14px}
   .s-head p{margin-top:14px}
 
+  /* compare (why not a free tool) */
+  .compare{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:38px}
+  @media (max-width:720px){ .compare{grid-template-columns:1fr} }
+  .compare .col{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:24px; box-shadow:var(--shadow-sm)}
+  .compare .col.us{border-color:var(--orange); box-shadow:0 22px 54px -24px rgba(232,95,34,.36)}
+  .compare h3{margin-bottom:12px}
+  .compare ul{margin:0; padding:0; list-style:none; display:grid; gap:10px; font-size:.92rem; color:var(--ink-soft)}
+  .compare li{display:flex; gap:10px; align-items:flex-start}
+  .compare li svg{flex:none; margin-top:3px}
+  .compare .col.them li svg{color:var(--ink-faint)}
+  .compare .col.us li svg{color:var(--ok)}
+  .compare .foot{margin-top:16px; font-size:.86rem; color:var(--ink-faint)}
+
   /* bento feature grid */
-  .bento{display:grid; grid-template-columns:repeat(6,1fr); gap:16px; margin-top:40px}
+  .bento{display:grid; grid-template-columns:repeat(6,1fr); gap:16px; margin-top:38px}
   .card{
     background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:24px;
     box-shadow:var(--shadow-sm); transition:transform .2s cubic-bezier(.2,.7,.3,1), box-shadow .2s ease, border-color .2s ease;
@@ -292,20 +323,21 @@
   }
   .card:hover{transform:translateY(-4px); box-shadow:var(--shadow); border-color:var(--border-strong)}
   .card.wide{grid-column:span 3}
-  .card.full{grid-column:span 6; display:flex; gap:20px; align-items:center}
-  .card.full div.ico{flex:none}
-  .card.full .txt h3{margin:0 0 6px}
+  .card.hero-card{grid-column:span 6; display:flex; gap:22px; align-items:flex-start}
+  .card.hero-card .ico{flex:none}
+  .card.hero-card .txt h3{margin:0 0 8px}
   .card .ico{
     font-size:1.35rem; line-height:1; width:44px; height:44px; display:grid; place-items:center;
     border-radius:12px; background:var(--orange-soft); border:1px solid var(--border);
   }
   .card h3{margin:15px 0 8px}
   .card p{font-size:.92rem; color:var(--ink-soft)}
-  @media (max-width:900px){ .bento{grid-template-columns:repeat(2,1fr)} .card,.card.wide,.card.full{grid-column:span 1} .card.full{display:block} }
+  .card .tiers{margin:10px 0 0; padding-left:18px; font-size:.86rem; color:var(--ink-faint); display:grid; gap:4px}
+  @media (max-width:900px){ .bento{grid-template-columns:repeat(2,1fr)} .card,.card.wide,.card.hero-card{grid-column:span 1} .card.hero-card{display:block} .card.hero-card .ico{margin-bottom:14px} }
   @media (max-width:520px){ .bento{grid-template-columns:1fr} }
 
   /* steps */
-  .steps{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:46px; counter-reset:s}
+  .steps{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:44px; counter-reset:s}
   @media (max-width:780px){ .steps{grid-template-columns:1fr} }
   .step{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:26px; box-shadow:var(--shadow-sm)}
   .step::before{
@@ -317,13 +349,13 @@
   .step p{font-size:.92rem; color:var(--ink-soft)}
 
   /* system requirements */
-  .req-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:44px}
+  .req-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:40px}
   @media (max-width:720px){ .req-grid{grid-template-columns:1fr} }
   .req-col{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:26px; box-shadow:var(--shadow-sm)}
   .req-col.rec{border-color:var(--orange); box-shadow:0 22px 54px -24px rgba(232,95,34,.4)}
   .req-col h3{display:flex; align-items:center; justify-content:space-between; gap:10px}
   .req-col .tag{font-size:.7rem; font-weight:750; text-transform:uppercase; letter-spacing:.08em; color:var(--orange-deep); background:var(--orange-soft); padding:4px 9px; border-radius:20px}
-  .req-col dl{margin:18px 0 0; display:grid; gap:0}
+  .req-col dl{margin:18px 0 0}
   .req-col .row{display:grid; grid-template-columns:104px 1fr; gap:14px; padding:11px 0; border-top:1px solid var(--border); font-size:.92rem}
   .req-col .row:first-of-type{border-top:none}
   .req-col dt{font-weight:700; color:var(--ink-faint)}
@@ -333,9 +365,7 @@
   /* privacy callout */
   .privacy{
     border:1px solid var(--border-strong); border-radius:var(--radius);
-    background:
-      radial-gradient(24rem 16rem at 100% 0%, var(--orange-soft), transparent 70%),
-      var(--surface);
+    background:radial-gradient(24rem 16rem at 100% 0%, var(--orange-soft), transparent 70%), var(--surface);
     padding:clamp(26px,4vw,44px); box-shadow:var(--shadow);
   }
   .privacy ul{margin:20px 0 0; padding:0; list-style:none; display:grid; gap:13px}
@@ -344,44 +374,52 @@
   .privacy .exception{margin-top:22px; font-size:.9rem; color:var(--ink-soft); border-top:1px dashed var(--border-strong); padding-top:17px}
 
   /* pricing */
-  .price-grid{display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-top:42px; max-width:780px}
-  @media (max-width:640px){ .price-grid{grid-template-columns:1fr} }
-  .plan{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:30px; box-shadow:var(--shadow-sm); position:relative}
+  .price-grid{display:grid; grid-template-columns:repeat(3,1fr); gap:16px; margin-top:36px}
+  @media (max-width:820px){ .price-grid{grid-template-columns:1fr} }
+  .plan{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); padding:28px; box-shadow:var(--shadow-sm); position:relative}
   .plan.feature{border-color:var(--orange); box-shadow:0 22px 54px -22px rgba(232,95,34,.42)}
-  .plan.feature::before{content:"Best value"; position:absolute; top:-11px; right:20px; font-size:.7rem; font-weight:750; text-transform:uppercase; letter-spacing:.07em; color:#2a1206; background:var(--orange); padding:4px 10px; border-radius:20px}
-  .plan .amt{font-size:2.3rem; font-weight:800; margin:10px 0; letter-spacing:-.03em}
-  .plan .amt small{font-size:.95rem; font-weight:600; color:var(--ink-soft)}
-  .plan ul{margin:16px 0 0; padding-left:18px; font-size:.92rem; color:var(--ink-soft)}
-  .plan li{margin:7px 0}
-  .gate{
-    margin-top:26px; font-size:.92rem; color:var(--ink-soft); max-width:660px;
-    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:17px 19px;
+  .plan .badge{position:absolute; top:-11px; right:20px; font-size:.68rem; font-weight:750; text-transform:uppercase; letter-spacing:.06em; color:#2a1206; background:var(--orange); padding:4px 10px; border-radius:20px}
+  .plan h3{font-size:1rem}
+  .plan .amt{font-size:2.1rem; font-weight:800; margin:8px 0 2px; letter-spacing:-.03em}
+  .plan .amt small{font-size:.9rem; font-weight:600; color:var(--ink-soft)}
+  .plan .sub{font-size:.86rem; color:var(--ink-faint); min-height:2.6em}
+  .plan ul{margin:14px 0 0; padding-left:18px; font-size:.9rem; color:var(--ink-soft)}
+  .plan li{margin:6px 0}
+  .price-why{margin-top:24px; font-size:.92rem; color:var(--ink-soft); max-width:680px; background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:17px 19px}
+  .gate{margin-top:14px; font-size:.9rem; color:var(--ink-faint); max-width:680px}
+
+  /* notice box (SmartScreen) */
+  .notice{
+    border:1px solid var(--warn-border); background:var(--warn-bg); color:var(--ink);
+    border-radius:var(--radius); padding:clamp(22px,3.5vw,32px); box-shadow:var(--shadow-sm); max-width:820px; margin:0 auto;
   }
+  .notice h3{color:var(--warn); display:flex; align-items:center; gap:10px}
+  .notice p{margin-top:12px; font-size:.94rem; color:var(--ink-soft)}
+  .notice .steps-inline{margin:14px 0 0; padding-left:20px; font-size:.92rem; color:var(--ink-soft)}
+  .notice .steps-inline li{margin:5px 0}
+  .notice code{font-family:var(--mono); font-size:.88em; background:color-mix(in srgb, var(--ink) 8%, transparent); padding:1px 6px; border-radius:5px}
 
   /* download */
   .dl{
     text-align:center; border:1px solid var(--border-strong); border-radius:var(--radius);
-    background:
-      radial-gradient(28rem 18rem at 50% -20%, var(--orange-soft), transparent 70%),
+    background:radial-gradient(28rem 18rem at 50% -20%, var(--orange-soft), transparent 70%),
       linear-gradient(180deg,var(--surface),color-mix(in srgb,var(--surface) 55%, var(--cream)));
-    padding:clamp(34px,6vw,64px); box-shadow:var(--shadow-lg);
+    padding:clamp(32px,5.5vw,56px); box-shadow:var(--shadow-lg); margin-top:22px;
   }
   .dl h2{max-width:22ch; margin-inline:auto}
-  .dl .cta-row{justify-content:center; margin-top:28px}
-  .req{margin-top:22px; font-size:.85rem; color:var(--ink-faint); max-width:52ch; margin-inline:auto}
+  .dl .cta-row{justify-content:center; margin-top:26px}
+  .req{margin-top:20px; font-size:.84rem; color:var(--ink-faint); max-width:56ch; margin-inline:auto}
 
   /* faq */
-  .faq{margin-top:38px; display:grid; gap:12px; max-width:820px}
-  details{
-    background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:17px 19px;
-    transition:border-color .18s ease;
-  }
+  .faq{margin-top:36px; display:grid; gap:12px; max-width:840px}
+  details{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-sm); padding:17px 19px; transition:border-color .18s ease}
   details[open]{border-color:var(--border-strong)}
   summary{font-weight:700; cursor:pointer; list-style:none; display:flex; justify-content:space-between; gap:16px; align-items:center}
   summary::-webkit-details-marker{display:none}
   summary::after{content:"+"; color:var(--orange-deep); font-weight:800; font-size:1.2rem; line-height:1}
   details[open] summary::after{content:"\2013"}
   details p{margin-top:13px; font-size:.93rem; color:var(--ink-soft)}
+  details p + p{margin-top:9px}
 
   footer{border-top:1px solid var(--border); background:var(--surface)}
   footer .wrap{display:flex; flex-wrap:wrap; gap:14px; justify-content:space-between; padding-block:28px; font-size:.85rem; color:var(--ink-faint)}
@@ -390,7 +428,7 @@
 
   .reveal{opacity:0; transform:translateY(20px); transition:opacity .6s ease, transform .6s cubic-bezier(.2,.7,.3,1)}
   .reveal.in{opacity:1; transform:none}
-  @media (prefers-reduced-motion:reduce){ .reveal{opacity:1;transform:none} .mock{transform:none} .caret{animation:none} }
+  @media (prefers-reduced-motion:reduce){ .reveal{opacity:1;transform:none} .mock{transform:none} }
 </style>
 </head>
 <body>
@@ -401,9 +439,8 @@
   <div class="wrap nav-inner">
     <a class="brand" href="#top"><img class="brand-logo" src="/favicon.png" alt="BoxPick logo" width="27" height="27">BoxPick</a>
     <nav class="nav-links" aria-label="Primary">
+      <a href="#why">Why BoxPick</a>
       <a href="#features">Features</a>
-      <a href="#how">How it works</a>
-      <a href="#requirements">Requirements</a>
       <a href="#privacy">Privacy</a>
       <a href="#pricing">Pricing</a>
       <a class="btn btn-primary" data-download href="#download">Download</a>
@@ -416,19 +453,20 @@
 <section class="hero wrap">
   <div class="hero-grid">
     <div>
-      <span class="eyebrow">Private photo search</span>
-      <h1>Find any photo by describing it.</h1>
-      <p class="lead">Search your entire library in plain language — plus faces, places, moods and the text inside documents. Every AI model runs on your own machine. Nothing is uploaded, ever.</p>
+      <span class="eyebrow">Photo library cleanup &amp; search — Windows</span>
+      <h1>Your photo library is mostly duplicates you can't see.</h1>
+      <p class="lead">BoxPick finds them across four detection tiers, tells you exactly how many gigabytes you'll get back, and picks a keeper you can actually trust.</p>
+      <p class="sub">Then it makes the text inside your photos — receipts, screenshots, whiteboards, slides — searchable, so "that Wi-Fi password photo" is one query away.</p>
       <div class="cta-row">
         <a class="btn btn-primary" data-download href="#download">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg>
           Download for Windows
         </a>
-        <a class="btn btn-ghost" href="#how">See how it works</a>
+        <a class="btn btn-ghost" href="#why">Why not a free tool?</a>
       </div>
       <p class="cta-note">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg>
-        Windows 10 / 11 · macOS coming soon · 3-day free trial, no account needed
+        Windows 10 / 11 · 3-day free trial, no account · nothing leaves your PC
       </p>
     </div>
 
@@ -438,17 +476,24 @@
         <span class="m-brand"><img class="brand-logo" src="/favicon.png" alt="" width="22" height="22">BoxPick</span>
       </div>
       <div class="mock-body">
-        <div class="mock-search">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-          <span class="q">a dog on the beach at sunset</span><span class="caret"></span>
+        <div class="mock-tabs"><span>Search</span><span>People</span><span>Places</span><span>Moods</span><span>Documents</span><b>Duplicates</b></div>
+        <div class="reclaim">
+          <div class="big">12.4 GB</div>
+          <div class="cap">reclaimable · 1,847 duplicate files in 612 groups</div>
         </div>
-        <div class="mock-tabs"><b>Search</b><span>People</span><span>Places</span><span>Moods</span><span>Documents</span><span>Duplicates</span></div>
-        <div class="mock-grid">
-          <span class="g1"></span><span class="g3"></span><span class="g4"></span><span class="g1"></span>
-          <span class="g6"></span><span class="g2"></span><span class="g3"></span><span class="g5"></span>
-          <span class="g4"></span><span class="g1"></span><span class="g6"></span><span class="g2"></span>
+        <div class="dupgrp">
+          <div class="dup-row">
+            <span class="dup-thumb t1"></span>
+            <span class="meta"><span class="name">IMG_2831.jpg</span><span class="why">4032 × 3024 · 3.8 MB · capture date, GPS</span></span>
+            <span class="pill keep">Keeper</span>
+          </div>
+          <div class="dup-row">
+            <span class="dup-thumb t1"></span>
+            <span class="meta"><span class="name">IMG_2831 (1).jpg</span><span class="why">4032 × 3024 · 3.8 MB · no GPS · from a backup folder</span></span>
+            <span class="pill dup">Duplicate</span>
+          </div>
         </div>
-        <p class="mock-note">Interface preview — results are your own local photos</p>
+        <p class="mock-note">Interface preview — your figures depend on your library</p>
       </div>
     </div>
   </div>
@@ -457,120 +502,196 @@
 
 <div class="strip">
   <div class="wrap">
-    <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No cloud upload</span>
-    <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No account for search</span>
+    <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Handles 50,000+ photos</span>
+    <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Deletions go to the Recycle Bin</span>
+    <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Reads your folders, never writes to them</span>
     <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Works fully offline</span>
-    <span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Indexes photos anywhere on disk</span>
   </div>
 </div>
 
+<section id="why" class="wrap">
+  <div class="s-head">
+    <span class="eyebrow">Why not just use a free tool</span>
+    <h2>digiKam is genuinely good. Here's where it stops.</h2>
+    <p class="lead">If you want exact-copy dedupe and hand-built albums, use digiKam or Mylio — they're capable and digiKam is free. BoxPick is for the duplicates a hash comparison misses, and for finding photos by what's <em>in</em> them.</p>
+  </div>
+  <div class="compare">
+    <div class="col them reveal">
+      <h3>A free organizer</h3>
+      <ul>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Finds byte-identical duplicate files</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Manual tags, ratings and albums</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Face tagging (you name each cluster)</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12"/></svg> Misses resized / re-compressed copies</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12"/></svg> No search over text inside photos</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 18 18 6M6 6l12 12"/></svg> No "describe it to find it" search</li>
+      </ul>
+    </div>
+    <div class="col us reveal">
+      <h3>BoxPick</h3>
+      <ul>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Four duplicate tiers — exact, re-saved, RAW+JPEG / same-shot renditions, and near-identical frames from one moment</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Live reclaimable-GB total, plus a keeper chosen on resolution, file size and EXIF completeness — and it shows the reasoning</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> OCR search over receipts, screenshots, whiteboards and slides</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Sort by mood, and search in plain language</li>
+        <li><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> Automatic face, place and date grouping — no manual tagging</li>
+      </ul>
+      <p class="foot">Same privacy posture as the local tools: everything runs on your machine, no account, no telemetry.</p>
+    </div>
+  </div>
+</section>
+
 <section id="features" class="wrap">
   <div class="s-head">
-    <span class="eyebrow">What it does</span>
-    <h2>One search box for everything in your photos</h2>
-    <p class="lead">BoxPick builds a private, on-device index of your library so you can find things the way you actually remember them.</p>
+    <span class="eyebrow">Features</span>
+    <h2>Built around the two things you actually came for</h2>
+    <p class="lead">Duplicates and document text first. Everything else is there when you want it.</p>
   </div>
 
   <div class="bento">
-    <div class="card wide reveal"><div class="ico">🔍</div><h3>Natural-language search</h3><p>“red bicycle against a brick wall”, “birthday cake with candles”. Semantic matching with a local CLIP model — no tags to maintain.</p></div>
-    <div class="card wide reveal"><div class="ico">🧬</div><h3>Duplicate finder</h3><p>Four tiers — identical files, re-saved or resized copies, the same shutter press across RAW/JPEG/HEIC, and near-identical burst frames — each with a suggested keeper and a “reclaim X GB” estimate.</p></div>
-    <div class="card reveal"><div class="ico">👤</div><h3>People</h3><p>Faces detected and clustered on-device. Name someone once and every photo of them is grouped.</p></div>
-    <div class="card reveal"><div class="ico">📍</div><h3>Places</h3><p>GPS photos are reverse-geocoded offline — browse by city or region with no map service.</p></div>
-    <div class="card reveal"><div class="ico">🎭</div><h3>Moods</h3><p>Calm, festive, dramatic, cozy… a zero-shot classifier sorts your library by feel.</p></div>
-    <div class="card reveal"><div class="ico">📄</div><h3>Document text</h3><p>On-device OCR reads receipts, screenshots, whiteboards and slides. Search the words inside the picture.</p></div>
-    <div class="card reveal"><div class="ico">📅</div><h3>On This Day</h3><p>Resurfaces photos taken on today’s date in earlier years, entirely from your local index.</p></div>
-    <div class="card reveal"><div class="ico">🗂️</div><h3>Collections</h3><p>Hand-made albums alongside the automatic groupings — the only things in the app you can delete, by design.</p></div>
-    <div class="card full reveal"><div class="ico">⚡</div><div class="txt"><h3>Resumable indexing, optional GPU</h3><p>Close the app mid-scan and it picks up exactly where it left off — the queue is on disk. DirectML acceleration kicks in automatically on supported hardware; everything still works on CPU alone.</p></div></div>
+    <div class="card hero-card reveal">
+      <div class="ico">🧬</div>
+      <div class="txt">
+        <h3>Duplicate finder — four tiers, one reclaim figure</h3>
+        <p>A hash check only catches identical files. Real libraries are full of copies that aren't identical: a photo re-saved by a chat app, a burst of near-identical frames, a RAW and its out-of-camera JPEG. BoxPick catches all four, keeps a running "reclaim X GB" total, and marks a suggested keeper — with the reason shown (highest resolution, largest file, has capture date and GPS). You confirm every removal, per group or per photo, and files go to the Recycle Bin.</p>
+        <ul class="tiers">
+          <li><strong>Exact</strong> — byte-for-byte identical files</li>
+          <li><strong>Re-saved</strong> — resized, re-compressed or metadata-stripped copies</li>
+          <li><strong>Same shot</strong> — RAW/JPEG/HEIC renditions of one exposure, matched by EXIF</li>
+          <li><strong>Same moment</strong> — near-identical frames seconds apart, verified by content and time</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card wide reveal">
+      <div class="ico">📄</div><h3>Search the text inside your photos</h3>
+      <p>On-device OCR reads receipts, screenshots, whiteboards, slide decks, serial-number labels and handwritten notes. Search the words, not just the image — and BoxPick sorts documents into ID cards, receipts, screenshots, notes and forms so a folder of screenshots stops drowning your real photos.</p>
+    </div>
+    <div class="card wide reveal">
+      <div class="ico">🎭</div><h3>Moods</h3>
+      <p>A zero-shot classifier groups your library by feel — calm, festive, dramatic, cozy — for when you remember the vibe of a shot but not the date, the place or a single word in it.</p>
+    </div>
+
+    <div class="card reveal"><div class="ico">🔍</div><h3>Natural-language search</h3><p>"red bicycle against a brick wall", "birthday cake with candles". Semantic matching, no tags to maintain.</p></div>
+    <div class="card reveal"><div class="ico">👤</div><h3>Faces</h3><p>Detected and clustered automatically. Name someone once; merge or remove clusters when the model splits or over-detects.</p></div>
+    <div class="card reveal"><div class="ico">📍</div><h3>Places</h3><p>GPS photos reverse-geocoded offline. Browse by city or region with no map service and no network calls.</p></div>
+
+    <div class="card wide reveal"><div class="ico">📅</div><h3>On This Day</h3><p>Photos taken on today's date in earlier years, surfaced from your local index.</p></div>
+    <div class="card wide reveal"><div class="ico">🗂️</div><h3>Collections</h3><p>Hand-made albums alongside the automatic groups. The one thing in the app you can delete — by design, so the auto data is never destructive.</p></div>
   </div>
 </section>
 
 <section id="how" class="wrap">
   <div class="s-head">
     <span class="eyebrow">How it works</span>
-    <h2>Three steps, then it just works</h2>
+    <h2>Point it at a folder. Come back later.</h2>
   </div>
   <div class="steps">
-    <div class="step reveal"><h3>Point it at your photos</h3><p>Pick any folders on your drives. BoxPick never moves, edits or deletes your originals.</p></div>
-    <div class="step reveal"><h3>It indexes on your device</h3><p>Embeddings, faces, places, moods and OCR are computed locally and stored in a single database on your machine.</p></div>
-    <div class="step reveal"><h3>Search instantly, forever offline</h3><p>Once indexed, every search is local and immediate — on a plane, in a bunker, with the Wi-Fi off.</p></div>
+    <div class="step reveal"><h3>Add your folders</h3><p>Any drives, any locations. BoxPick reads them and builds a separate index — it never moves, renames or edits your originals.</p></div>
+    <div class="step reveal"><h3>It indexes in the background</h3><p>Roughly a few hours for 50,000 photos on a normal CPU, faster on a DirectX 12 GPU. Live progress, and fully resumable if you close the app.</p></div>
+    <div class="step reveal"><h3>Clean up and search</h3><p>Review duplicate groups, reclaim the space, then search by text, description, face, place or mood — all offline, all instant.</p></div>
   </div>
 </section>
 
 <section id="requirements" class="wrap">
   <div class="s-head">
     <span class="eyebrow">System requirements</span>
-    <h2>What you need to run it</h2>
-    <p class="lead">BoxPick runs on ordinary hardware. A faster CPU and more RAM mainly speed up the one-time indexing pass — day-to-day search is light.</p>
+    <h2>Runs on ordinary hardware</h2>
+    <p class="lead">A faster CPU and more RAM mainly speed up the one-time indexing pass. Day-to-day, duplicate review and search are light.</p>
   </div>
   <div class="req-grid">
     <div class="req-col reveal">
       <h3>Minimum</h3>
       <dl>
         <div class="row"><dt>OS</dt><dd>Windows 10 or 11, 64-bit</dd></div>
-        <div class="row"><dt>CPU</dt><dd>Any 64-bit dual-core (x64)</dd></div>
+        <div class="row"><dt>CPU</dt><dd>Any 64-bit dual-core</dd></div>
         <div class="row"><dt>RAM</dt><dd>8 GB</dd></div>
-        <div class="row"><dt>Disk</dt><dd>2 GB for the app + AI models, plus ~1–2 GB per 100k photos indexed</dd></div>
+        <div class="row"><dt>Disk</dt><dd>2 GB for the app + AI models, plus ~1–2 GB of index per 100k photos</dd></div>
         <div class="row"><dt>GPU</dt><dd>Not required — runs on CPU</dd></div>
-        <div class="row"><dt>Internet</dt><dd>First launch only (≈580 MB model download) + an occasional licensing check</dd></div>
+        <div class="row"><dt>Internet</dt><dd>First launch only (~580 MB model download), then a periodic licensing check</dd></div>
       </dl>
     </div>
     <div class="req-col rec reveal">
-      <h3>Recommended <span class="tag">Best experience</span></h3>
+      <h3>Recommended <span class="tag">Faster indexing</span></h3>
       <dl>
         <div class="row"><dt>OS</dt><dd>Windows 11, 64-bit</dd></div>
-        <div class="row"><dt>CPU</dt><dd>Modern quad-core or better (Intel 8th-gen / Ryzen 3000 and up)</dd></div>
+        <div class="row"><dt>CPU</dt><dd>Modern quad-core (Intel 8th-gen / Ryzen 3000 or newer)</dd></div>
         <div class="row"><dt>RAM</dt><dd>16 GB</dd></div>
-        <div class="row"><dt>Disk</dt><dd>SSD with 10 GB+ free (large libraries index noticeably faster)</dd></div>
-        <div class="row"><dt>GPU</dt><dd>Any DirectX 12 GPU — DirectML accelerates search and mood tagging</dd></div>
-        <div class="row"><dt>Internet</dt><dd>Same — the app is fully offline after setup</dd></div>
+        <div class="row"><dt>Disk</dt><dd>SSD with 10 GB+ free</dd></div>
+        <div class="row"><dt>GPU</dt><dd>Any DirectX 12 GPU — DirectML accelerates search and tagging</dd></div>
+        <div class="row"><dt>Internet</dt><dd>Same — fully offline after setup</dd></div>
       </dl>
     </div>
   </div>
-  <p class="req-foot">Supported formats today: JPEG, PNG, HEIC/HEIF, TIFF, WebP. RAW support is planned. macOS build is in progress.</p>
+  <p class="req-foot">Formats today: JPEG, PNG, HEIC/HEIF, TIFF, WebP. RAW support is planned. macOS build is in progress.</p>
 </section>
 
 <section id="privacy" class="wrap">
   <div class="privacy reveal">
-    <span class="eyebrow">Privacy</span>
-    <h2 style="margin-top:12px">Your photos never leave your computer</h2>
-    <p class="muted" style="margin-top:12px; max-width:60ch">This isn’t a policy promise layered over a cloud service — there is no server for your photos to go to. The models run on your CPU or GPU.</p>
+    <span class="eyebrow">Privacy — the supporting evidence</span>
+    <h2 style="margin-top:12px">There is no server for your photos to go to</h2>
+    <p class="muted" style="margin-top:12px; max-width:64ch">Every local photo tool claims privacy. What matters is the architecture: BoxPick has no cloud backend for image data at all. The AI models are bundled with the app and run on your CPU or GPU.</p>
     <ul>
-      <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No photo, thumbnail, filename or piece of metadata is ever transmitted anywhere.</li>
-      <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No account, no sign-in and no network connection required to index or search.</li>
-      <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No analytics or crash telemetry. Diagnostics are generated locally and only shared if you choose to send them.</li>
+      <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No photo, thumbnail, filename or metadata is ever transmitted.</li>
+      <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No account and no connection needed to index, dedupe or search.</li>
+      <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m5 13 4 4L19 7"/></svg> No analytics, no crash telemetry. Diagnostics are generated locally and only sent if you choose to.</li>
     </ul>
-    <p class="exception"><strong>The one exception:</strong> licensing. To check whether your free trial or subscription is active, the app makes an occasional call that sends only a <em>hashed device ID</em> and — once you subscribe — your email address. Never anything about your photos.</p>
+    <p class="exception"><strong>The one exception:</strong> licensing. Checking whether your trial or subscription is active sends a <em>hashed device ID</em> and, once you subscribe, your email address. Nothing about your photos.</p>
   </div>
 </section>
 
 <section id="pricing" class="wrap">
   <div class="s-head">
     <span class="eyebrow">Pricing</span>
-    <h2>Free for 3 days, then a simple subscription</h2>
+    <h2>Free for 3 days, then pick a plan</h2>
+    <p class="lead">The subscription pays for the part that keeps working after you buy it: the on-device AI models get retrained and updated as detection and OCR improve. The one-time option is there if that's not for you.</p>
   </div>
   <div class="price-grid">
     <div class="plan reveal">
       <h3>Monthly</h3>
       <div class="amt">$4.99 <small>/ month</small></div>
-      <p class="muted" style="font-size:.92rem">Cancel anytime.</p>
-      <ul><li>Unlimited on-device search &amp; indexing</li><li>All features, all updates</li><li>One person, your own devices</li></ul>
+      <p class="sub">Cancel anytime. Every model update while you're subscribed.</p>
+      <ul><li>Unlimited dedupe, OCR, indexing &amp; search</li><li>Ongoing AI-model updates</li><li>One person, your own devices</li></ul>
     </div>
     <div class="plan feature reveal">
+      <span class="badge">Most popular</span>
       <h3>Annual</h3>
       <div class="amt">$44.99 <small>/ year</small></div>
-      <p class="muted" style="font-size:.92rem">Two months free vs. monthly.</p>
-      <ul><li>Everything in Monthly</li><li>Best value</li></ul>
+      <p class="sub">Two months free versus monthly. Every model update, all year.</p>
+      <ul><li>Everything in Monthly</li><li>Best price per month</li></ul>
+    </div>
+    <div class="plan reveal">
+      <h3>Lifetime</h3>
+      <div class="amt">$89 <small>one-time</small></div>
+      <p class="sub">For people who don't do subscriptions. The app is yours to keep.</p>
+      <ul><li>Everything, forever — no recurring charge</li><li>One year of AI-model updates included</li><li>After that, model updates are optional; the app keeps working</li></ul>
     </div>
   </div>
-  <p class="gate"><strong>What happens when the trial ends?</strong> Starting a <em>new</em> search or indexing a <em>new</em> folder asks you to subscribe. Everything already indexed — browsing your people, places, moods, documents, collections, duplicates and On This Day — stays fully usable. Nothing you’ve built is ever locked away. Regional pricing (₹ for India) is shown automatically at checkout.</p>
+  <p class="price-why"><strong>Why recurring at all?</strong> The duplicate detector and OCR aren't static — they get better as the models are retrained on harder cases (odd RAW formats, low-contrast receipts, non-Latin text). A subscription funds that work and ships it to you automatically. Lifetime buyers get the current models plus a year of that, which is enough to cover the near-term improvements already planned.</p>
+  <p class="gate">When the trial ends, only <em>new</em> searches and indexing <em>new</em> folders are gated. Everything you've already indexed — every duplicate group, every document, every face and place — stays fully usable. Nothing is re-locked. Regional pricing (₹ for India) is applied automatically at checkout.</p>
+</section>
+
+<section id="download-notice" class="wrap">
+  <div class="notice reveal">
+    <h3>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 9v4m0 4h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z"/></svg>
+      Before you install: Windows will show a warning
+    </h3>
+    <p>The first time you run the installer, Windows SmartScreen will say <strong>"Windows protected your PC"</strong> and hide the install button. This is expected. The installer isn't signed with an extended-validation certificate yet, so Microsoft treats it as "unrecognized" until it has been downloaded by enough people. It is not a malware detection.</p>
+    <ol class="steps-inline">
+      <li>Click <code>More info</code> on the warning dialog.</li>
+      <li>Click <code>Run anyway</code>.</li>
+    </ol>
+    <p>Signed builds are in progress; once that lands, the prompt disappears. After the first install, BoxPick updates itself in place — and every update is checksum-verified before it's applied — so this is a one-time step.</p>
+  </div>
 </section>
 
 <a id="download"></a>
 <section class="wrap">
   <div class="dl reveal">
     <span class="eyebrow" style="justify-content:center">Download</span>
-    <h2 style="margin-top:12px">Get BoxPick for your computer</h2>
-    <p class="muted" style="max-width:44ch; margin:12px auto 0">Install, point it at a folder, and start searching. The 3-day trial begins on first launch.</p>
+    <h2 style="margin-top:12px">Get BoxPick for Windows</h2>
+    <p class="muted" style="max-width:46ch; margin:12px auto 0">Install, add a folder, and let it index. The 3-day trial starts on first launch — no account, no card.</p>
     <div class="cta-row">
       <a class="btn btn-primary" data-download href="/download">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14"/></svg>
@@ -578,39 +699,55 @@
       </a>
       <span class="btn btn-ghost is-soon">macOS <small>— coming soon</small></span>
     </div>
-    <p class="req">Windows 10 or 11, 64-bit · ~250 MB installer · first launch downloads ~580 MB of AI models (one time, then fully offline). The app updates itself — new versions install on the next restart.</p>
-    <p class="req" style="margin-top:8px">BoxPick isn’t code-signed yet, so Windows may show a “Windows protected your PC” prompt — click <strong>More info → Run anyway</strong>. This goes away as more people install.</p>
+    <p class="req">Windows 10 / 11, 64-bit · ~250 MB installer · first launch downloads ~580 MB of AI models once, then fully offline. Updates install themselves on the next restart. Expect the SmartScreen prompt above on first install.</p>
   </div>
 </section>
 
 <section id="faq" class="wrap">
   <div class="s-head">
     <span class="eyebrow">FAQ</span>
-    <h2>Questions people ask first</h2>
+    <h2>The questions that come up first</h2>
   </div>
   <div class="faq">
-    <details class="reveal"><summary>Do my photos get uploaded anywhere?</summary><p>No. All indexing and search happens on your machine. The only network traffic the app ever makes is the licensing check, which sends a hashed device ID and (after you subscribe) your email — nothing about your photos.</p></details>
-    <details class="reveal"><summary>Does it work without internet?</summary><p>Yes, completely — for indexing and every kind of search. The licensing check has an offline grace period, so a flight or an outage won’t lock you out.</p></details>
-    <details class="reveal"><summary>What AI models does it use?</summary><p>A CLIP vision–language model for semantic search and moods, a compact face detector/recognizer for people, and an on-device OCR engine for document text. They’re bundled with the app and run via ONNX Runtime on CPU, with optional GPU acceleration.</p></details>
-    <details class="reveal"><summary>Will it modify or delete my photos?</summary><p>Never automatically. It only reads your files. The duplicate finder’s “move to Recycle Bin” is the single action that touches a file, it’s always your explicit click, and it’s reversible from the Recycle Bin.</p></details>
-    <details class="reveal"><summary>Does it support RAW files?</summary><p>Not yet — JPEG, PNG, HEIC/HEIF, TIFF and WebP today. RAW support is planned; the duplicate finder is already built to pair a RAW with its out-of-camera JPEG once RAW decoding lands.</p></details>
-    <details class="reveal"><summary>How long is the free trial?</summary><p>3 days from first launch, no account needed. When it ends, only starting a new search or indexing a new folder is gated — everything you’ve already indexed stays fully usable.</p></details>
-    <details class="reveal"><summary>How big does the index get?</summary><p>Roughly 1–2 GB per 100,000 photos, stored in one database file on your drive. Your original photos are untouched and not copied.</p></details>
+    <details class="reveal"><summary>Why pay for this when digiKam and other free tools exist?</summary>
+      <p>Free tools do exact-copy dedupe (same file hash) and manual albums well. If that's all you need, use one.</p>
+      <p>BoxPick adds three duplicate tiers a hash comparison can't see — re-saved/resized copies, the same exposure saved as different files (RAW + JPEG), and near-identical frames from one moment — each with a transparent suggested keeper and a running reclaimable-GB figure. It also searches the text inside your photos and sorts by mood. Different job.</p>
+    </details>
+    <details class="reveal"><summary>Is the duplicate finder safe to trust with my photos?</summary>
+      <p>It never deletes anything by itself. It groups suspected duplicates, marks one as the keeper, and shows exactly why it was picked — resolution, file size, whether it has a capture date and GPS. You approve each removal, per group or per photo.</p>
+      <p>Removed files go to the Windows Recycle Bin, not a permanent delete. If it ever picks wrong, restoring is one click, and you can override the keeper before confirming.</p>
+    </details>
+    <details class="reveal"><summary>Why does Windows warn me when I install it?</summary>
+      <p>The installer isn't code-signed with an EV certificate yet, so SmartScreen shows "Windows protected your PC" until the download has enough reputation. Click <strong>More info → Run anyway</strong>. It's a reputation flag, not a virus warning. See the callout above the download button for the full explanation, and signed builds are coming.</p>
+    </details>
+    <details class="reveal"><summary>How accurate is the OCR on receipts and screenshots?</summary>
+      <p>It's a dedicated on-device OCR engine (not a generic model), tuned for printed and screen text — receipts, screenshots, slides and whiteboards do well. Very small text, heavy skew or unusual scripts are weaker; those are the cases the model updates target. It reads Latin scripts today, with more languages planned.</p>
+    </details>
+    <details class="reveal"><summary>Does it work without internet, and does anything leave my PC?</summary>
+      <p>It works completely offline after the one-time model download. The only network call is a licensing check — a hashed device ID, plus your email once you subscribe. No photo, thumbnail or filename is ever sent, and there's no analytics.</p>
+    </details>
+    <details class="reveal"><summary>How long does it take to index 50,000 photos?</summary>
+      <p>A few hours on a typical quad-core, less with a DirectX 12 GPU. It runs in the background with a live progress bar and is fully resumable — close the app and it continues from where it stopped. Duplicates and search work on whatever's been indexed so far, so you don't have to wait for the whole library.</p>
+    </details>
+    <details class="reveal"><summary>What's the difference between Lifetime and the subscription?</summary>
+      <p>Lifetime is a one-time $89: the app and its current AI models are yours permanently, plus one year of model updates. After that year the app keeps working exactly as-is; further model improvements become optional. The subscription includes model updates continuously for as long as you're on it.</p>
+    </details>
+    <details class="reveal"><summary>Does it support RAW files?</summary>
+      <p>Not yet — JPEG, PNG, HEIC/HEIF, TIFF and WebP today. RAW is planned; the duplicate finder already knows how to pair a RAW with its out-of-camera JPEG by EXIF, it just needs the RAW decoder.</p>
+    </details>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
-    <span>© <span id="yr"></span> BoxPick · Private, on-device photo search</span>
-    <span><a href="#privacy">Privacy</a> · <a href="#pricing">Pricing</a> · <a href="#requirements">Requirements</a> · <a href="#download">Download</a> · <a href="mailto:hello@getboxpick.com">Support</a></span>
+    <span>© <span id="yr"></span> BoxPick · On-device photo cleanup &amp; search</span>
+    <span><a href="#why">Why BoxPick</a> · <a href="#privacy">Privacy</a> · <a href="#pricing">Pricing</a> · <a href="#download">Download</a> · <a href="mailto:hello@getboxpick.com">Support</a></span>
   </div>
 </footer>
 
 <script>
-  // --- Download link ---------------------------------------------------
-  // "/download" is a Cloudflare Pages redirect (see _redirects) pointing at
-  // the installer on R2. Bump the version there, not here. Set to null to
-  // put every "Download" control back into a "coming soon" state.
+  // "/download" is a Cloudflare Pages redirect (see _redirects) to the installer
+  // on R2. Bump the version there, not here. null => "coming soon" state.
   var DOWNLOAD_URL = "/download";
 
   document.querySelectorAll('[data-download]').forEach(function(el){
@@ -625,23 +762,18 @@
       });
       if (el.classList.contains('btn')) {
         el.classList.add('is-soon');
-        if (!/coming soon/i.test(el.textContent)) {
-          el.insertAdjacentHTML('beforeend', ' <small>— soon</small>');
-        }
+        if (!/coming soon/i.test(el.textContent)) el.insertAdjacentHTML('beforeend', ' <small>— soon</small>');
       }
     }
   });
 
-  // --- year ---
   document.getElementById('yr').textContent = new Date().getFullYear();
 
-  // --- sticky nav shadow ---
   var nav = document.getElementById('nav');
   var onScroll = function(){ nav.classList.toggle('scrolled', window.scrollY > 8); };
   onScroll();
   window.addEventListener('scroll', onScroll, {passive:true});
 
-  // --- reveal on scroll ---
   var io = new IntersectionObserver(function(entries){
     entries.forEach(function(en){ if(en.isIntersecting){ en.target.classList.add('in'); io.unobserve(en.target); } });
   }, {threshold:.12, rootMargin:'0px 0px -6% 0px'});
