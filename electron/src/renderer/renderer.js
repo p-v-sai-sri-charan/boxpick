@@ -1224,8 +1224,8 @@ async function runOnThisDay() {
 const DUP_TIERS = [
   { key: 'exact', title: 'Identical files', blurb: 'Byte-for-byte copies of the same file. Safe to remove all but one.' },
   { key: 'near', title: 'Same photo, different file', blurb: 'One image re-saved, resized, or stripped of metadata. Visually identical.' },
-  { key: 'capture', title: 'Same shot, different renditions', blurb: 'RAW/JPEG/HEIC versions of one photo, or an edit — matched by camera and exact shutter time.' },
-  { key: 'similar', title: 'Similar shots', blurb: 'Burst frames and near-identical scenes — glance before removing.' },
+  { key: 'capture', title: 'Same shot, different renditions', blurb: 'RAW/JPEG/HEIC versions of one photo, or an edit — matched by camera, exact shutter time, and matching pixels.' },
+  { key: 'similar', title: 'Same moment', blurb: 'Burst frames or the same scene shot seconds apart — different expressions of one person are not grouped here. Glance before removing.' },
 ];
 
 function formatBytes(n) {

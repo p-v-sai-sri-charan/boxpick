@@ -755,13 +755,26 @@ def soft_delete_photo(conn: sqlite3.Connection, photo_id: int) -> bool:
     return True
 
 
-# CLIP cosine-similarity threshold for the "similar" tier (L2-normalized
-# embeddings -> dot product == cosine). 0.97 catches burst frames / same-scene
-# reshoots without flagging merely-similar distinct photos.
-DUPLICATE_SIMILARITY_THRESHOLD = 0.97
+# "similar" tier -- burst frames / the same scene shot twice. CLIP alone at
+# 0.97 flagged genuinely different photos (same person, same outfit/room,
+# different expression), so a pair now needs ALL of:
+#   - CLIP cosine >= DUPLICATE_SIMILARITY_THRESHOLD  (semantic near-identity)
+#   - pHash Hamming <= SIMILAR_PHASH_MAX_DISTANCE     (same pixel layout)
+#   - capture times within SIMILAR_TIME_GAP_SECONDS   (same moment; skipped
+#                                                      when either timestamp
+#                                                      is missing)
+DUPLICATE_SIMILARITY_THRESHOLD = 0.985
+SIMILAR_PHASH_MAX_DISTANCE = 14
+SIMILAR_TIME_GAP_SECONDS = 10
 # Max Hamming distance (of 64 bits) for two pHashes to count as the same image
 # re-encoded/resized. 6 is the usual sweet spot; 0 == byte-identical pixels.
 PHASH_MAX_DISTANCE = 6
+# "capture" tier corroboration: two files with the same EXIF signature are
+# only grouped if their pHashes are also within this -- real RAW/JPEG/HEIC
+# renditions of one shot have near-identical pHash, whereas two different
+# frames that merely share a whole-second timestamp (camera wrote no
+# sub-second field) do not.
+CAPTURE_PHASH_MAX_DISTANCE = 16
 
 
 def _union_find(n: int):
@@ -926,12 +939,15 @@ def find_duplicate_groups(
       exact    -- identical SHA-256 file_hash (byte-for-byte copies)
       near     -- pHash within `phash_max_distance` bits (same image,
                   re-encoded / resized / metadata-stripped)
-      capture  -- identical EXIF capture_sig: same camera + precise timestamp
-                  + exposure settings, i.e. the same shutter press rendered
-                  to different files (RAW/JPEG, HEIC/JPEG, a heavy edit that
-                  kept EXIF) even when the pixels differ enough that pHash
-                  misses them
-      similar  -- CLIP cosine >= threshold (burst frames, same scene)
+      capture  -- identical EXIF capture_sig (same camera + precise timestamp
+                  + exposure) AND pHash within CAPTURE_PHASH_MAX_DISTANCE:
+                  the same shutter press rendered to different files
+                  (RAW/JPEG, HEIC/JPEG, an EXIF-preserving edit). The pHash
+                  check rejects different frames that merely share a
+                  whole-second timestamp.
+      similar  -- CLIP cosine >= threshold AND pHash close AND (when both are
+                  known) capture times within seconds: burst frames / the
+                  same scene, not just the same subject
 
     Byte-identical copies are collapsed to one representative in the weaker
     tiers (they're already actionable in `exact`), so the original shows up
@@ -955,6 +971,35 @@ def find_duplicate_groups(
     empty["stats"] = {"groups": 0, "photos": 0, "reclaimable_bytes": 0}
     if n < 2:
         return empty
+
+    _phash_cache: dict[int, int | None] = {}
+
+    def _ph(i: int) -> int | None:
+        if i not in _phash_cache:
+            blob = rows[i]["phash"]
+            _phash_cache[i] = hashing.phash_from_blob(blob) if blob is not None else None
+        return _phash_cache[i]
+
+    def phash_close(i: int, j: int, max_dist: int) -> bool:
+        a, b = _ph(i), _ph(j)
+        if a is None or b is None:
+            return False
+        return hashing.hamming(a, b) <= max_dist
+
+    def _epoch(i: int) -> float | None:
+        ts = rows[i]["date_taken"]
+        if not ts:
+            return None
+        try:
+            return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            return None
+
+    def same_moment(i: int, j: int) -> bool:
+        ta, tb = _epoch(i), _epoch(j)
+        if ta is None or tb is None:
+            return True  # no timestamps to contradict the pixel/semantic match
+        return abs(ta - tb) <= SIMILAR_TIME_GAP_SECONDS
 
     claimed: set[int] = set()
 
@@ -1018,11 +1063,23 @@ def find_duplicate_groups(
     ]
 
     # ---- capture: identical EXIF shutter-actuation signature ----------
+    # Corroborated by pHash: same signature + near-identical pixels == the
+    # same shot rendered twice. Same signature + different pixels == two
+    # different frames the camera stamped with the same whole-second time.
     by_sig: dict[str, list[int]] = {}
     for i, r in enumerate(rows):
         if r["capture_sig"]:  # '' and NULL both mean "no signature"
             by_sig.setdefault(r["capture_sig"], []).append(i)
-    capture_groups = [g for g in (register(sorted(c)) for c in by_sig.values() if len(c) >= 2) if g]
+    capture_pairs: list[tuple[int, int]] = []
+    for members in by_sig.values():
+        if len(members) < 2:
+            continue
+        for a_pos in range(len(members)):
+            for b_pos in range(a_pos + 1, len(members)):
+                i, j = members[a_pos], members[b_pos]
+                if phash_close(i, j, CAPTURE_PHASH_MAX_DISTANCE):
+                    capture_pairs.append((i, j))
+    capture_groups = [g for g in (register(sorted(c)) for c in _clusters_from_pairs(n, capture_pairs)) if g]
 
     # ---- similar: CLIP cosine ---------------------------------------
     emb_idx = [i for i in range(n) if rows[i]["embedding"] is not None]
@@ -1038,7 +1095,12 @@ def find_duplicate_groups(
             for local_i in range(end - start):
                 i = start + local_i
                 for j in np.where(sims[local_i, i + 1:] >= similarity_threshold)[0] + (i + 1):
-                    sim_pairs.append((emb_idx[i], emb_idx[int(j)]))
+                    a, b = emb_idx[i], emb_idx[int(j)]
+                    # CLIP near-identity alone flags different photos of the
+                    # same subject -- require matching pixel layout and, when
+                    # known, that they were taken moments apart.
+                    if phash_close(a, b, SIMILAR_PHASH_MAX_DISTANCE) and same_moment(a, b):
+                        sim_pairs.append((a, b))
         similar_groups = [g for g in (register(c) for c in _clusters_from_pairs(n, sim_pairs)) if g]
 
     def build(groups: list[list[int]]) -> list[list[dict]]:
