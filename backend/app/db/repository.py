@@ -802,6 +802,51 @@ def remove_scan_folder(conn: sqlite3.Connection, folder_id: int) -> str | None:
     return path
 
 
+def reset_library(conn: sqlite3.Connection, *, keep_folders: bool = True, keep_collections: bool = True) -> dict:
+    """Wipe the whole index -- every photo row, face, person, embedding,
+    thumbnail -- so the next scan re-processes everything from scratch with
+    the current pipeline. Original photo files are never touched. Dev/testing
+    aid: there's no other way to re-run face *detection* or re-OCR an already
+    indexed library.
+
+    Returns {folders: [paths], counts: {...before...}}."""
+    from app.config import THUMBNAILS_DIR
+
+    before = {
+        "photos": conn.execute("SELECT COUNT(*) FROM photos").fetchone()[0],
+        "people": conn.execute("SELECT COUNT(*) FROM people").fetchone()[0],
+    }
+    folders = [r["path"] for r in conn.execute("SELECT path FROM scan_folders ORDER BY id")]
+
+    conn.execute("DELETE FROM faces")
+    conn.execute("DELETE FROM people")
+    conn.execute("DELETE FROM embeddings")
+    conn.execute("DELETE FROM collection_photos")
+    # external-content FTS5: the safe full clear (a plain DELETE on unmatched
+    # rowids corrupts the file -- see mark_indexed's comment).
+    conn.execute("INSERT INTO photos_fts(photos_fts) VALUES('delete-all')")
+    conn.execute("DELETE FROM photos")
+    if not keep_collections:
+        conn.execute("DELETE FROM collections")
+    if not keep_folders:
+        conn.execute("DELETE FROM scan_folders")
+        folders = []
+    conn.commit()
+
+    removed = 0
+    try:
+        for f in THUMBNAILS_DIR.glob("*.jpg"):
+            try:
+                f.unlink()
+                removed += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+    return {"folders": folders, "counts": {**before, "thumbnails_removed": removed}}
+
+
 def on_this_day_photos(conn: sqlite3.Connection, month: int, day: int) -> list[dict]:
     rows = conn.execute(
         """SELECT id AS photo_id, path, date_taken, place_name, thumbnail_path

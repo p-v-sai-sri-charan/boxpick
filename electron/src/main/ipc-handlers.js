@@ -34,6 +34,12 @@ function registerIpcHandlers(sidecar, getMainWindow) {
   ipcMain.handle('sidecar:health', () => sidecar.call('/health'));
   ipcMain.handle('sidecar:systemInfo', () => sidecar.call('/system/info'));
   ipcMain.handle('sidecar:diagnostics', () => sidecar.call('/system/diagnostics'));
+  ipcMain.handle('sidecar:resetLibrary', (event, opts) =>
+    sidecar.call('/system/reset-library', {
+      method: 'POST',
+      body: JSON.stringify(opts || {}),
+    })
+  );
   ipcMain.handle('sidecar:getProfile', () => sidecar.call('/system/profile'));
   ipcMain.handle('sidecar:setProfile', (event, profile) =>
     sidecar.call('/system/profile', { method: 'POST', body: JSON.stringify(profile) })

@@ -713,6 +713,29 @@ diagnosticsCopyBtn.addEventListener('click', async () => {
   }
 });
 
+const diagnosticsResetBtn = document.getElementById('diagnostics-reset-btn');
+diagnosticsResetBtn.addEventListener('click', async () => {
+  if (!confirm('Wipe the index and re-scan every folder from scratch? This can take a while on a large library. Your original photos are not touched, but named people and any un-exported organizing will be rebuilt.')) return;
+  diagnosticsResetBtn.disabled = true;
+  diagnosticsResetBtn.textContent = 'Resetting…';
+  try {
+    const res = await window.api.resetLibrary({ keep_folders: true, keep_collections: true, reindex: true });
+    diagnosticsModalOverlay.classList.remove('visible');
+    setStatus(res.reindexing
+      ? `Index cleared — re-indexing ${res.folders.length} folder${res.folders.length === 1 ? '' : 's'}.`
+      : 'Index cleared. Add a folder to start over.');
+    if (res.reindexing) startPolling();
+    for (const [name, cfg] of Object.entries(TABS)) {
+      if (name !== 'search' && name !== 'onthisday' && activeTab === name) cfg.load();
+    }
+  } catch (e) {
+    alert(`Couldn't reset: ${e}`);
+  } finally {
+    diagnosticsResetBtn.disabled = false;
+    diagnosticsResetBtn.textContent = 'Reset & re-index library';
+  }
+});
+
 clearFiltersBtn.addEventListener('click', () => {
   dateFromInput.value = '';
   dateToInput.value = '';

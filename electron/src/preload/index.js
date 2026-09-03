@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   health: () => ipcRenderer.invoke('sidecar:health'),
   systemInfo: () => ipcRenderer.invoke('sidecar:systemInfo'),
   diagnostics: () => ipcRenderer.invoke('sidecar:diagnostics'),
+  resetLibrary: (opts) => ipcRenderer.invoke('sidecar:resetLibrary', opts),
   getProfile: () => ipcRenderer.invoke('sidecar:getProfile'),
   setProfile: (profile) => ipcRenderer.invoke('sidecar:setProfile', profile),
   licenseStatus: () => ipcRenderer.invoke('sidecar:licenseStatus'),

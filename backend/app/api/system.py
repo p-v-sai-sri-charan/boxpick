@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from app import settings as settings_module
 from app.config import LOGS_DIR
+from app.db import repository as repo
 from app.licensing import service as licensing_service
 
 router = APIRouter()
@@ -119,6 +120,44 @@ def set_provider(body: UpdateProviderRequest, request: Request) -> dict:
         "active_provider": engine.active_provider,
         "gpu_fallback": engine.gpu_fallback,
     }
+
+
+class ResetLibraryRequest(BaseModel):
+    keep_folders: bool = True
+    keep_collections: bool = True
+    reindex: bool = True
+
+
+@router.post("/system/reset-library")
+def reset_library(body: ResetLibraryRequest, request: Request) -> dict:
+    """Wipe the index and (by default) re-scan the same folders so everything
+    is re-processed with the current pipeline. Original files are untouched.
+    Rejected while an index run is active -- pause it or restart the app
+    first."""
+    manager = request.app.state.indexing_manager
+    if manager.running and not manager.paused:
+        raise HTTPException(409, "indexing is running -- pause it or wait, then reset")
+
+    conn = repo.connect()
+    try:
+        result = repo.reset_library(
+            conn,
+            keep_folders=body.keep_folders,
+            keep_collections=body.keep_collections,
+        )
+    finally:
+        conn.close()
+
+    for m in ("dup_maintenance", "reclassify_maintenance"):
+        obj = getattr(request.app.state, m, None)
+        if obj is not None:
+            obj.stop()
+
+    started = False
+    if body.reindex and result["folders"]:
+        started = manager.start(result["folders"])
+
+    return {**result, "reindexing": started}
 
 
 @router.post("/shutdown")
