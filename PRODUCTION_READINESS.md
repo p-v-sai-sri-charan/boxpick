@@ -37,7 +37,7 @@ The installer literally cannot be produced in its current state.
 
 Unsigned installers train users to click through security warnings — or not download at all.
 
-- [ ] **BLOCKED — No Windows Authenticode certificate.** Needs purchasing (~$100–400/yr from DigiCert, SSL.com, SignPath, etc.) and wiring into `electron-builder.yml`'s `win.certificateFile`. Until then, every install triggers a Windows SmartScreen warning — and reputation only builds after real download volume, so the first stretch will look scary regardless.
+- [ ] **NEEDS A CERT — Windows signing is wired, waiting on the certificate.** The pipeline is built: `electron/build/azure-sign.js` (electron-builder `win.sign` hook, no-ops locally / signs in CI) + `.github/workflows/release.yml` (tag-triggered build → sign → R2 upload → GitHub Release). What's left is buying a cert and adding the secrets. **Recommended: Azure Trusted Signing (~$10/mo, CI-native, no hardware token).** Full walkthrough incl. cert tradeoffs (EV no longer grants instant SmartScreen reputation), Azure setup, and the Certum fallback: **`SIGNING.md`**. Reputation still builds over download volume once signed, so keep the landing page's SmartScreen callout up until a clean-machine test confirms the prompt is gone.
 - [ ] **BLOCKED — macOS: no build, no signing, no notarization.** Needs an actual Mac (PyInstaller doesn't cross-compile) and an active Apple Developer Program membership ($99/yr). This is the single largest remaining chunk of net-new work if macOS is a launch requirement, not a v1.1.
 
 ## 4. Branding assets
@@ -106,7 +106,7 @@ Once phases 1–6 above are cleared, this is the order of operations:
    ```
 3. **Test the real installer on a clean VM** — no Python, no dev tools, no prior BoxPick install. This is the step that's never once been done.
 4. **Deploy `trial-service/` and set live Stripe keys** — per `trial-service/README.md`. Test in Stripe *test mode* end-to-end before flipping to live keys.
-5. **Add signing config, rebuild signed** — once the certificate is in hand, via `win.certificateFile` / `win.certificatePassword` in `electron-builder.yml`.
+5. **Get a signing cert + add CI secrets** — signing config already committed; see `SIGNING.md`. Then releases are `git tag vX.Y.Z && git push --tags`.
 6. **Publish the installer, wire auto-update** — GitHub Releases or your own host, then a matching `publish:` block so future updates reach existing installs automatically.
 7. **Soft-launch to a small group first** — watch for SmartScreen friction and antivirus false-positives (common for new, low-reputation signed binaries) before a wider push.
 

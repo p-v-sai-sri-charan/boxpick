@@ -151,6 +151,23 @@ Then:
 
 Installed apps check `latest.yml` on every launch, download a newer build in the background, and install it on the next quit. Works unsigned — integrity is the sha512 in `latest.yml`, not an Authenticode signature.
 
+### CI release (signed)
+
+`.github/workflows/release.yml` does all of the above automatically on a
+`v*` tag: builds the sidecar, builds + **signs** the installer (Azure Trusted
+Signing via `electron/build/azure-sign.js`), uploads the three feed files to
+R2, and cuts a GitHub Release. Set up the cert + secrets per **`SIGNING.md`**,
+then a release is just:
+
+```powershell
+# bump the three version spots above, commit, then:
+git tag v0.1.3 ; git push origin v0.1.3
+# afterwards: purge the latest.yml cache + redeploy landing/
+```
+
+A local `npm run dist:win` stays unsigned (the sign hook no-ops without the
+`AZURE_*` env vars) — fine for testing, not for distribution once you have a cert.
+
 ## Things worth testing yourself
 
 - **Resumability**: start indexing a large folder, close the app (or kill `boxpick-backend.exe`/the uvicorn process) partway through, reopen — it should pick up exactly where it left off, not restart or duplicate.

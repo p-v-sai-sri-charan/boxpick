@@ -53,10 +53,17 @@ win:
       arch:
         - x64
   artifactName: "${productName}-Setup-${version}.${ext}"
-  # No code-signing certificate configured yet -- see M4 notes. Add
-  # `signtool`/`certificateFile` config here once a real Authenticode cert
-  # is available; until then, builds are unsigned and will trigger Windows
-  # SmartScreen warnings on install (expected, flagged in the plan's risks).
+  # Code signing: build/azure-sign.js signs via Azure Trusted Signing when the
+  # AZURE_* env vars are present (CI -- see .github/workflows/release.yml and
+  # ../../SIGNING.md). A local `npm run dist:win` has no creds, so the hook
+  # no-ops and the build is unsigned (fine for testing).
+  # publisherName MUST match the validated name on the certificate.
+  # Note: extraResources (backend/boxpick-backend.exe) are NOT signed by
+  # electron-builder -- only BoxPick.exe and the installer. See SIGNING.md.
+  publisherName: "BoxPick"
+  signingHashAlgorithms:
+    - sha256
+  sign: build/azure-sign.js
 
 nsis:
   oneClick: false

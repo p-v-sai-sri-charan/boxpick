@@ -1,0 +1,109 @@
+name: release
+
+# Cut a signed release: bump the version (electron/package.json,
+# landing/_redirects, landing/index.html JSON-LD — see RUNNING.md), commit,
+# then `git tag v0.1.3 && git push origin v0.1.3`.
+#
+# Requires (repo Settings -> Secrets and variables -> Actions):
+#   secrets:   AZURE_TENANT_ID  AZURE_CLIENT_ID  AZURE_CLIENT_SECRET
+#              R2_KEY  R2_SECRET
+#   variables: AZURE_ENDPOINT  AZURE_CODE_SIGNING_ACCOUNT_NAME
+#              AZURE_CERT_PROFILE_NAME
+# See SIGNING.md for how to obtain them. Without the AZURE_* values the build
+# still runs and produces an UNSIGNED installer (azure-sign.js no-ops).
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+permissions:
+  contents: write            # softprops/action-gh-release creates the Release
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # ---------------------------------------------------------------
+      # Python sidecar (PyInstaller onedir freeze)
+      # ---------------------------------------------------------------
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # ML deps have no 3.13+ wheels yet
+
+      - name: Build sidecar
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+          pyinstaller pyinstaller.spec --noconfirm
+        # backend/models/ (face + tokenizer, ~38 MB) is committed. The two
+        # large CLIP .onnx files are intentionally excluded from the build —
+        # the app downloads them on first launch and verifies the manifest.
+
+      # ---------------------------------------------------------------
+      # Signing toolchain (Microsoft's official 'sign' CLI)
+      # ---------------------------------------------------------------
+      - name: Install sign CLI
+        run: dotnet tool install --global sign --prerelease
+
+      # ---------------------------------------------------------------
+      # Electron build + sign  (build/azure-sign.js runs per artifact)
+      # ---------------------------------------------------------------
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Build & sign installer
+        working-directory: electron
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          AZURE_ENDPOINT: ${{ vars.AZURE_ENDPOINT }}
+          AZURE_CODE_SIGNING_ACCOUNT_NAME: ${{ vars.AZURE_CODE_SIGNING_ACCOUNT_NAME }}
+          AZURE_CERT_PROFILE_NAME: ${{ vars.AZURE_CERT_PROFILE_NAME }}
+        run: |
+          npm ci
+          npm run dist:win
+
+      - name: Verify signature
+        working-directory: electron
+        shell: pwsh
+        run: |
+          $v = (Get-Content package.json | ConvertFrom-Json).version
+          $exe = "release/BoxPick-Setup-$v.exe"
+          $sig = Get-AuthenticodeSignature $exe
+          Write-Host "Signature status: $($sig.Status)"
+          if ("${{ secrets.AZURE_CLIENT_ID }}" -and $sig.Status -ne "Valid") {
+            throw "expected a Valid signature but got $($sig.Status)"
+          }
+
+      # ---------------------------------------------------------------
+      # Publish the auto-update feed to R2
+      # ---------------------------------------------------------------
+      - name: Upload to R2
+        working-directory: trial-service
+        shell: pwsh
+        env:
+          R2_KEY: ${{ secrets.R2_KEY }}
+          R2_SECRET: ${{ secrets.R2_SECRET }}
+        run: |
+          npm ci
+          $v = (Get-Content ../electron/package.json | ConvertFrom-Json).version
+          node scripts/upload-r2.mjs boxpick-models `
+            "../electron/release/BoxPick-Setup-$v.exe" `
+            "../electron/release/BoxPick-Setup-$v.exe.blockmap" `
+            "../electron/release/latest.yml"
+
+      # ---------------------------------------------------------------
+      # GitHub Release (changelog + a second download location)
+      # ---------------------------------------------------------------
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: electron/release/BoxPick-Setup-*.exe
+          generate_release_notes: true
+          fail_on_unmatched_files: true
