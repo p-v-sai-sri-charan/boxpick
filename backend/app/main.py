@@ -13,8 +13,10 @@ from app.api import collections, duplicates, jobs, licensing, people, photos, se
 from app.config import LOGS_DIR, ensure_app_dirs
 from app.indexing.dup_maintenance import DuplicateMaintenance
 from app.indexing.manager import IndexingManager
+from app.indexing.reclassify import ReclassifyMaintenance
 from app.licensing import service as licensing_service
 from app.ml.clip_model import ClipEngine
+from app.ml.doc_classifier import DocClassifier
 from app.ml.face_model import FaceEngine
 from app.ml.mood_model import MoodClassifier
 from app.ml.ocr_model import OcrEngine
@@ -70,7 +72,11 @@ def create_app() -> FastAPI:
     mood_classifier.load()
     app.state.mood_classifier = mood_classifier
 
-    app.state.indexing_manager = IndexingManager(engine, face_engine, ocr_engine, mood_classifier)
+    doc_classifier = DocClassifier(engine)
+    doc_classifier.load()
+    app.state.doc_classifier = doc_classifier
+
+    app.state.indexing_manager = IndexingManager(engine, face_engine, ocr_engine, mood_classifier, doc_classifier)
 
     # Backfill duplicate-detection signals (file_hash / phash / capture_sig)
     # for any library indexed before those columns existed -- on a background
@@ -80,6 +86,14 @@ def create_app() -> FastAPI:
         app.state.dup_maintenance.ensure_running()
     except Exception as e:
         logging.getLogger(__name__).warning(f"dup-maintenance start failed: {e}")
+
+    # Re-derive is_document / doc_type / mood for photos indexed before the
+    # CLIP document gate (embedding-only, cheap). No-op once caught up.
+    app.state.reclassify_maintenance = ReclassifyMaintenance(doc_classifier, mood_classifier)
+    try:
+        app.state.reclassify_maintenance.ensure_running()
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"reclassify start failed: {e}")
 
     try:
         licensing_service.sync_on_startup()

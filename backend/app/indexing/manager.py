@@ -5,6 +5,7 @@ import threading
 from app.db import repository as repo
 from app.indexing.worker import run_indexing, scan_folder
 from app.ml.clip_model import ClipEngine
+from app.ml.doc_classifier import DocClassifier
 from app.ml.face_model import FaceEngine
 from app.ml.mood_model import MoodClassifier
 from app.ml.ocr_model import OcrEngine
@@ -16,11 +17,13 @@ class IndexingManager:
     no-op that returns False, matching the plan's single-writer worker design
     (WAL mode lets concurrent HTTP reads proceed while this thread writes)."""
 
-    def __init__(self, engine: ClipEngine, face_engine: FaceEngine, ocr_engine: OcrEngine, mood_classifier: MoodClassifier):
+    def __init__(self, engine: ClipEngine, face_engine: FaceEngine, ocr_engine: OcrEngine,
+                 mood_classifier: MoodClassifier, doc_classifier: DocClassifier):
         self._engine = engine
         self._face_engine = face_engine
         self._ocr_engine = ocr_engine
         self._mood_classifier = mood_classifier
+        self._doc_classifier = doc_classifier
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
         self._running_event = threading.Event()
@@ -79,6 +82,7 @@ class IndexingManager:
                         self._face_engine,
                         self._ocr_engine,
                         self._mood_classifier,
+                        self._doc_classifier,
                         running_event=self._running_event,
                     )
                 finally:

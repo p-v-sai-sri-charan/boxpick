@@ -12,9 +12,15 @@ from app.config import INDEX_BATCH_SIZE, THUMBNAILS_DIR, ensure_app_dirs
 from app.db import repository as repo
 from app.indexing import exif, geocode, hashing, images, scanner
 from app.ml.clip_model import ClipEngine
+from app.ml.doc_classifier import DocClassifier
 from app.ml.face_model import FaceEngine
 from app.ml.mood_model import MoodClassifier
-from app.ml.ocr_model import OcrEngine, is_document
+from app.ml.ocr_model import OcrEngine
+
+# The CLIP document classifier does the real work now; this is just a floor to
+# stop a photo with one or two stray words (a jersey number, a shopfront) from
+# being typed as a document on the classifier's say-so alone.
+_MIN_DOC_REGIONS = 4
 
 
 def scan_folder(conn: sqlite3.Connection, root: str) -> int:
@@ -56,6 +62,7 @@ def _process_one(
     face_engine: FaceEngine,
     ocr_engine: OcrEngine,
     mood_classifier: MoodClassifier,
+    doc_classifier: DocClassifier,
     conn: sqlite3.Connection,
     photo_id: int,
     path: str,
@@ -87,7 +94,15 @@ def _process_one(
     _process_faces(conn, face_engine, photo_id, bgr)
 
     ocr_text, ocr_region_count = ocr_engine.extract_text(bgr)
-    doc = is_document(ocr_region_count)
+
+    # "Has text" isn't "is a document": a camera-LCD close-up, a landscape
+    # with a signboard, a group photo with a watermark all trip a raw region
+    # count. Require the CLIP classifier to also call it a document -- and it
+    # supplies the sub-type (id_card / receipt / screenshot / note / form).
+    clip_is_doc, doc_type = doc_classifier.classify(embedding)
+    doc = clip_is_doc and ocr_region_count >= _MIN_DOC_REGIONS
+    if not doc:
+        doc_type = None
 
     # A document has no meaningful "mood" -- skip the classification entirely
     # so scans/receipts/screenshots don't pollute the Moods view.
@@ -104,6 +119,8 @@ def _process_one(
         "embedding": embedding.tolist(),
         "ocr_text": ocr_text,
         "is_document": doc,
+        "ocr_region_count": ocr_region_count,
+        "doc_type": doc_type,
         "mood": mood,
         "file_hash": file_hash,
         "phash": phash,
@@ -117,6 +134,7 @@ def run_indexing(
     face_engine: FaceEngine,
     ocr_engine: OcrEngine,
     mood_classifier: MoodClassifier,
+    doc_classifier: DocClassifier,
     on_progress=None,
     running_event=None,
 ) -> None:
@@ -141,7 +159,7 @@ def run_indexing(
                 break
         for row in batch:
             try:
-                result = _process_one(engine, face_engine, ocr_engine, mood_classifier, conn, row["id"], row["path"])
+                result = _process_one(engine, face_engine, ocr_engine, mood_classifier, doc_classifier, conn, row["id"], row["path"])
                 repo.mark_indexed(conn, row["id"], **result)
             except Exception as e:
                 repo.mark_error(conn, row["id"], str(e))

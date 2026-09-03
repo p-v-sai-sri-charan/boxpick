@@ -1201,6 +1201,34 @@ async function loadDocumentsGrid() {
   allCard.addEventListener('click', () => openDetail('documents', 'All Documents', async () => ({ results: documents })));
   grid.appendChild(allCard);
 
+  // Auto sub-type cards (id_card / receipt / screenshot / note / form; the
+  // classifier's leftovers land in "other"). Shown only when non-empty.
+  const DOC_TYPE_META = {
+    id_card: { label: 'ID & cards', emoji: '🪪' },
+    receipt: { label: 'Receipts & bills', emoji: '🧾' },
+    screenshot: { label: 'Screenshots', emoji: '📱' },
+    note: { label: 'Notes & whiteboards', emoji: '📝' },
+    form: { label: 'Forms & pages', emoji: '📄' },
+    other: { label: 'Other documents', emoji: '🗂️' },
+  };
+  for (const [type, meta] of Object.entries(DOC_TYPE_META)) {
+    const inType = documents.filter((d) => (d.doc_type || 'other') === type);
+    if (inType.length === 0) continue;
+    const card = document.createElement('div');
+    card.className = 'tile-card';
+    const img = document.createElement('img');
+    img.src = toFileUrl(inType[0].thumbnail_path);
+    const label = document.createElement('div');
+    label.className = 'tile-label';
+    label.innerHTML = `<span class="mood-emoji">${meta.emoji}</span>${meta.label}`;
+    const count = document.createElement('div');
+    count.className = 'tile-count';
+    count.textContent = `${inType.length} photo${inType.length === 1 ? '' : 's'}`;
+    card.append(img, label, count);
+    card.addEventListener('click', () => openDetail('documents', meta.label, async () => ({ results: inType })));
+    grid.appendChild(card);
+  }
+
   let customCollections = [];
   try {
     ({ collections: customCollections } = await window.api.listCollections('documents'));

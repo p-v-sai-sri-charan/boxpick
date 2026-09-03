@@ -63,6 +63,10 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE photos ADD COLUMN phash BLOB")
     if "capture_sig" not in photo_cols:
         conn.execute("ALTER TABLE photos ADD COLUMN capture_sig TEXT")
+    if "ocr_region_count" not in photo_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN ocr_region_count INTEGER")
+    if "doc_type" not in photo_cols:
+        conn.execute("ALTER TABLE photos ADD COLUMN doc_type TEXT")
 
     face_cols = {r["name"] for r in conn.execute("PRAGMA table_info(faces)")}
     if "embedding" not in face_cols:
@@ -133,6 +137,8 @@ def mark_indexed(
     embedding: list[float],
     ocr_text: str = "",
     is_document: bool = False,
+    ocr_region_count: int | None = None,
+    doc_type: str | None = None,
     mood: str | None = None,
     file_hash: str | None = None,
     phash: int | None = None,
@@ -166,10 +172,12 @@ def mark_indexed(
     conn.execute(
         """UPDATE photos SET width = ?, height = ?, date_taken = ?, gps_lat = ?, gps_lon = ?,
            place_name = ?, thumbnail_path = ?, indexed_at = ?, status = 'indexed', error_message = NULL,
-           ocr_text = ?, is_document = ?, mood = ?, file_hash = ?, phash = ?, capture_sig = ?
+           ocr_text = ?, is_document = ?, ocr_region_count = ?, doc_type = ?, mood = ?,
+           file_hash = ?, phash = ?, capture_sig = ?
            WHERE id = ?""",
         (width, height, date_taken, gps_lat, gps_lon, place_name, thumbnail_path,
-         datetime.now(timezone.utc).isoformat(), ocr_text or None, int(is_document), mood,
+         datetime.now(timezone.utc).isoformat(), ocr_text or None, int(is_document),
+         ocr_region_count, doc_type, mood,
          file_hash, hashing.phash_to_blob(phash) if phash is not None else None,
          capture_sig, photo_id),
     )
@@ -339,13 +347,73 @@ def place_photos(conn: sqlite3.Connection, place_name: str, **filters) -> list[d
 
 def list_documents(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
-        """SELECT id AS photo_id, path, date_taken, thumbnail_path,
+        """SELECT id AS photo_id, path, date_taken, thumbnail_path, doc_type,
                   substr(ocr_text, 1, 160) AS text_snippet
            FROM photos
            WHERE status = 'indexed' AND is_document = 1
            ORDER BY date_taken DESC"""
     ).fetchall()
     return [dict(r) for r in rows]
+
+
+def document_type_counts(conn: sqlite3.Connection) -> list[dict]:
+    """{doc_type, photo_count} for the Documents view's filter chips. An
+    untyped document (pre-reclassify, or the classifier declined) is 'other'."""
+    rows = conn.execute(
+        """SELECT COALESCE(doc_type, 'other') AS doc_type, COUNT(*) AS photo_count
+           FROM photos WHERE status = 'indexed' AND is_document = 1
+           GROUP BY COALESCE(doc_type, 'other')
+           ORDER BY photo_count DESC"""
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def reclassify_documents(
+    conn: sqlite3.Connection,
+    doc_classifier,
+    mood_classifier,
+    *,
+    should_continue=None,
+    on_progress=None,
+) -> int:
+    """One-time pass for libraries indexed before the CLIP document gate /
+    sub-types existed (marked by ocr_region_count IS NULL). Uses the stored
+    embedding only -- no image decode, no OCR. Can only *demote* a document
+    (promoting one would need OCR), which is exactly what's wanted: it clears
+    the camera-LCD / signboard / watermarked-photo false positives. Recomputes
+    a mood for anything it demotes. Commits every 500 rows. Returns rows touched."""
+    todo = conn.execute(
+        """SELECT p.id, p.is_document, p.mood, e.embedding
+           FROM photos p JOIN embeddings e ON e.photo_id = p.id
+           WHERE p.status = 'indexed' AND p.ocr_region_count IS NULL"""
+    ).fetchall()
+    total = len(todo)
+    done = 0
+    for row in todo:
+        if should_continue is not None and not should_continue():
+            break
+        emb = np.frombuffer(row["embedding"], dtype=np.float32)
+        was_doc = bool(row["is_document"])
+        clip_is_doc, doc_type = doc_classifier.classify(emb)
+        new_doc = was_doc and clip_is_doc
+        if new_doc:
+            new_mood, new_type, marker = None, doc_type, 6
+        else:
+            new_mood = row["mood"] or mood_classifier.classify(emb)
+            new_type, marker = None, 0
+        conn.execute(
+            "UPDATE photos SET is_document = ?, doc_type = ?, mood = ?, ocr_region_count = ? WHERE id = ?",
+            (int(new_doc), new_type, new_mood, marker, row["id"]),
+        )
+        done += 1
+        if done % 500 == 0:
+            conn.commit()
+            if on_progress:
+                on_progress(done, total)
+    conn.commit()
+    if on_progress:
+        on_progress(done, total)
+    return done
 
 
 _FTS_TOKEN_RE = re.compile(r"\w+", re.UNICODE)

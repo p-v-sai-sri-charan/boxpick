@@ -17,6 +17,13 @@ CREATE TABLE IF NOT EXISTS photos (
     error_message TEXT,
     ocr_text TEXT,
     is_document INTEGER NOT NULL DEFAULT 0,
+    -- Number of distinct OCR text regions found. Also the "went through the
+    -- CLIP-gated document classifier" marker: NULL => needs the reclassify
+    -- pass (repository.reclassify_documents). Added via _migrate().
+    ocr_region_count INTEGER,
+    -- Document sub-type when is_document=1: id_card | receipt | screenshot |
+    -- note | form (see app/ml/doc_classifier.py). NULL otherwise. Added via _migrate().
+    doc_type TEXT,
     mood TEXT,
     -- Duplicate detection signals, populated during indexing (worker
     -- `_process_one`) and backfilled for pre-existing rows by the

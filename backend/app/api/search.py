@@ -108,8 +108,9 @@ def mood_photos(mood: str) -> dict:
 def documents() -> dict:
     conn = repo.connect()
     result = repo.list_documents(conn)
+    type_counts = repo.document_type_counts(conn)
     conn.close()
-    return {"documents": result}
+    return {"documents": result, "type_counts": type_counts}
 
 
 @router.get("/on-this-day")
