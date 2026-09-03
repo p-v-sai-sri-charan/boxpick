@@ -15,12 +15,7 @@ from app.ml.clip_model import ClipEngine
 from app.ml.doc_classifier import DocClassifier
 from app.ml.face_model import FaceEngine
 from app.ml.mood_model import MoodClassifier
-from app.ml.ocr_model import OcrEngine
-
-# The CLIP document classifier does the real work now; this is just a floor to
-# stop a photo with one or two stray words (a jersey number, a shopfront) from
-# being typed as a document on the classifier's say-so alone.
-_MIN_DOC_REGIONS = 4
+from app.ml.ocr_model import DOCUMENT_MIN_REGIONS, OcrEngine
 
 
 def scan_folder(conn: sqlite3.Connection, root: str) -> int:
@@ -100,7 +95,7 @@ def _process_one(
     # count. Require the CLIP classifier to also call it a document -- and it
     # supplies the sub-type (id_card / receipt / screenshot / note / form).
     clip_is_doc, doc_type = doc_classifier.classify(embedding)
-    doc = clip_is_doc and ocr_region_count >= _MIN_DOC_REGIONS
+    doc = clip_is_doc and ocr_region_count >= DOCUMENT_MIN_REGIONS
     if not doc:
         doc_type = None
 
