@@ -90,6 +90,15 @@ function registerIpcHandlers(sidecar, getMainWindow) {
       body: JSON.stringify({ name }),
     })
   );
+  ipcMain.handle('sidecar:deletePerson', (event, personId) =>
+    sidecar.call(`/people/${personId}`, { method: 'DELETE' })
+  );
+  ipcMain.handle('sidecar:mergePeople', (event, targetId, sourceIds) =>
+    sidecar.call('/people/merge', {
+      method: 'POST',
+      body: JSON.stringify({ target_id: targetId, source_ids: sourceIds }),
+    })
+  );
 
   ipcMain.handle('sidecar:listCollections', (event, kind) => sidecar.call(`/collections?kind=${encodeURIComponent(kind)}`));
   ipcMain.handle('sidecar:createCollection', (event, kind, name) =>

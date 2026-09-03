@@ -281,6 +281,25 @@
   .delete-collection-badge:hover { background: #c23d29; box-shadow: none; transform: none; }
   .person-card .delete-collection-badge { top: 0; right: 4px; }
 
+  /* People: multi-select for merge / delete */
+  .person-select {
+    position: absolute; top: 2px; left: 8px; width: 22px; height: 22px; border-radius: 50%;
+    background: rgba(255, 255, 255, 0.9); border: 2px solid rgba(120, 90, 50, 0.45);
+    display: flex; align-items: center; justify-content: center; font-size: 12px; line-height: 1;
+    color: transparent; cursor: pointer; z-index: 3; opacity: 0; transition: opacity 0.15s ease;
+  }
+  .person-card:hover .person-select, .people-grid-selecting .person-select { opacity: 1; }
+  .person-card.person-selected .person-select { background: var(--orange); border-color: var(--orange-deep); color: #fff; opacity: 1; }
+  .person-card.person-selected .face-thumb { outline: 3px solid var(--orange); outline-offset: 2px; }
+  #people-bulk-bar {
+    display: none; position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    gap: 10px; align-items: center; padding: 10px 14px; border-radius: 14px; z-index: 40;
+  }
+  #people-bulk-bar.visible { display: flex; }
+  #people-bulk-bar .bulk-count { font-size: 12px; font-weight: 600; white-space: nowrap; }
+  #people-bulk-bar button { padding: 7px 12px; font-size: 12px; }
+  #people-bulk-bar button[disabled] { opacity: 0.45; cursor: default; }
+
   /* Selection */
   #grid-toolbar { display: flex; align-items: center; gap: 10px; padding: 0 var(--gutter); max-width: var(--page-max); margin: 4px auto 0; }
   #grid-toolbar.hidden { display: none; }
@@ -615,9 +634,15 @@
 
   <!-- People tab -->
   <div id="people-toolbar" class="glass hidden">
-    <span class="hint">Click a face to see every photo they're in. Type a name to label them -- names become searchable.</span>
+    <span class="hint">Click a face to see every photo they're in. Type a name to label them -- names become searchable. Hover a face and tick it to merge look-alikes or remove a wrong group.</span>
   </div>
   <div id="people-grid" class="hidden view"></div>
+  <div id="people-bulk-bar" class="glass">
+    <span class="bulk-count" id="people-bulk-count">0 selected</span>
+    <button id="people-merge-btn" class="secondary" disabled>Merge into one</button>
+    <button id="people-delete-btn" class="secondary">Delete group</button>
+    <button id="people-bulk-cancel-btn" class="secondary">Cancel</button>
+  </div>
 
   <!-- Places tab -->
   <div id="places-toolbar" class="glass hidden">

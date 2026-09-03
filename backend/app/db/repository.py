@@ -63,6 +63,11 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE photos ADD COLUMN phash BLOB")
     if "capture_sig" not in photo_cols:
         conn.execute("ALTER TABLE photos ADD COLUMN capture_sig TEXT")
+
+    face_cols = {r["name"] for r in conn.execute("PRAGMA table_info(faces)")}
+    if "embedding" not in face_cols:
+        conn.execute("ALTER TABLE faces ADD COLUMN embedding BLOB")
+
     conn.execute(
         "CREATE INDEX IF NOT EXISTS idx_photos_file_hash ON photos(file_hash)"
     )
@@ -274,10 +279,10 @@ def list_moods(conn: sqlite3.Connection) -> list[dict]:
     rows = conn.execute(
         """SELECT mood, COUNT(*) AS photo_count,
                   (SELECT thumbnail_path FROM photos p2
-                   WHERE p2.mood = p1.mood AND p2.status = 'indexed'
+                   WHERE p2.mood = p1.mood AND p2.status = 'indexed' AND p2.is_document = 0
                    ORDER BY p2.date_taken DESC LIMIT 1) AS representative_thumbnail_path
            FROM photos p1
-           WHERE status = 'indexed' AND mood IS NOT NULL
+           WHERE status = 'indexed' AND mood IS NOT NULL AND is_document = 0
            GROUP BY mood
            ORDER BY photo_count DESC"""
     ).fetchall()
@@ -300,9 +305,12 @@ def _filtered_photos_by_column(
     date_from: str | None = None,
     date_to: str | None = None,
     place: str | None = None,
+    exclude_documents: bool = False,
 ) -> list[dict]:
     conditions = [f"{column} = ?", "status = 'indexed'"]
     params: list = [value]
+    if exclude_documents:
+        conditions.append("is_document = 0")
     if date_from:
         conditions.append("date_taken >= ?")
         params.append(date_from)
@@ -322,7 +330,7 @@ def _filtered_photos_by_column(
 
 
 def mood_photos(conn: sqlite3.Connection, mood: str, **filters) -> list[dict]:
-    return _filtered_photos_by_column(conn, "mood", mood, **filters)
+    return _filtered_photos_by_column(conn, "mood", mood, exclude_documents=True, **filters)
 
 
 def place_photos(conn: sqlite3.Connection, place_name: str, **filters) -> list[dict]:
@@ -455,9 +463,92 @@ def set_person_thumbnail(conn: sqlite3.Connection, person_id: int, thumbnail_pat
     conn.execute("UPDATE people SET representative_thumbnail_path = ? WHERE id = ?", (thumbnail_path, person_id))
 
 
-def add_face(conn: sqlite3.Connection, photo_id: int, person_id: int, score: float) -> None:
-    conn.execute("INSERT INTO faces (photo_id, person_id, score) VALUES (?, ?, ?)", (photo_id, person_id, score))
+def add_face(conn: sqlite3.Connection, photo_id: int, person_id: int, score: float, embedding=None) -> None:
+    emb_blob = _serialize_embedding(embedding.tolist()) if embedding is not None else None
+    conn.execute(
+        "INSERT INTO faces (photo_id, person_id, score, embedding) VALUES (?, ?, ?, ?)",
+        (photo_id, person_id, score, emb_blob),
+    )
     conn.execute("UPDATE people SET face_count = face_count + 1 WHERE id = ?", (person_id,))
+
+
+def _person_centroid(conn: sqlite3.Connection, person_ids: list[int]) -> np.ndarray | None:
+    """Mean of every stored face embedding across `person_ids`, L2-normalized.
+    Falls back to averaging the people's representative_embedding for rows
+    with no stored per-face vector (pre-migration data). None if nothing usable."""
+    vecs: list[np.ndarray] = []
+    ph = ",".join("?" * len(person_ids))
+    for row in conn.execute(f"SELECT embedding FROM faces WHERE person_id IN ({ph}) AND embedding IS NOT NULL", person_ids):
+        vecs.append(np.frombuffer(row["embedding"], dtype=np.float32))
+    covered = {
+        r["id"]
+        for r in conn.execute(
+            f"SELECT DISTINCT person_id AS id FROM faces WHERE person_id IN ({ph}) AND embedding IS NOT NULL",
+            person_ids,
+        )
+    }
+    for row in conn.execute(
+        f"SELECT id, representative_embedding, face_count FROM people WHERE id IN ({ph})", person_ids
+    ):
+        if row["id"] in covered:
+            continue
+        rep = np.frombuffer(row["representative_embedding"], dtype=np.float32)
+        vecs.extend([rep] * max(1, int(row["face_count"] or 1)))
+    if not vecs:
+        return None
+    mean = np.mean(np.stack(vecs), axis=0)
+    norm = np.linalg.norm(mean)
+    return (mean / norm).astype(np.float32) if norm > 0 else mean.astype(np.float32)
+
+
+def delete_person(conn: sqlite3.Connection, person_id: int) -> str | None:
+    """Remove a person cluster entirely: drop its face detections and the
+    person row. The photos themselves are untouched. Returns the person's
+    thumbnail path (for the caller to unlink) or None if no such person."""
+    row = conn.execute("SELECT representative_thumbnail_path FROM people WHERE id = ?", (person_id,)).fetchone()
+    if row is None:
+        return None
+    conn.execute("DELETE FROM faces WHERE person_id = ?", (person_id,))
+    conn.execute("DELETE FROM people WHERE id = ?", (person_id,))
+    return row["representative_thumbnail_path"]
+
+
+def merge_people(conn: sqlite3.Connection, target_id: int, source_ids: list[int]) -> dict:
+    """Fold `source_ids` into `target_id`: reassign their face detections,
+    rebuild the target's representative embedding from the combined faces,
+    and delete the source person rows. Returns
+    {id, face_count, removed_thumbnails}. Raises ValueError on a bad id."""
+    ids = [target_id] + [s for s in source_ids if s != target_id]
+    found = {r["id"]: dict(r) for r in conn.execute(
+        f"SELECT id, representative_thumbnail_path FROM people WHERE id IN ({','.join('?' * len(ids))})", ids
+    )}
+    missing = [i for i in ids if i not in found]
+    if missing:
+        raise ValueError(f"unknown person id(s): {missing}")
+    sources = [i for i in ids if i != target_id]
+    if not sources:
+        raise ValueError("merge needs at least one source distinct from the target")
+
+    centroid = _person_centroid(conn, ids)
+
+    ph = ",".join("?" * len(sources))
+    conn.execute(f"UPDATE faces SET person_id = ? WHERE person_id IN ({ph})", [target_id, *sources])
+    conn.execute(f"DELETE FROM people WHERE id IN ({ph})", sources)
+
+    total = conn.execute("SELECT COUNT(*) FROM faces WHERE person_id = ?", (target_id,)).fetchone()[0]
+    if centroid is not None:
+        conn.execute(
+            "UPDATE people SET representative_embedding = ?, face_count = ? WHERE id = ?",
+            (_serialize_embedding(centroid.tolist()), total, target_id),
+        )
+    else:
+        conn.execute("UPDATE people SET face_count = ? WHERE id = ?", (total, target_id))
+
+    return {
+        "id": target_id,
+        "face_count": total,
+        "removed_thumbnails": [found[s]["representative_thumbnail_path"] for s in sources if found[s]["representative_thumbnail_path"]],
+    }
 
 
 def list_people(conn: sqlite3.Connection) -> list[dict]:

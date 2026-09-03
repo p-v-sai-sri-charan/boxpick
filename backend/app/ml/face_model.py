@@ -9,7 +9,20 @@ from app.config import MODELS_DIR
 
 FACE_DETECT_TARGET = 800  # resize longest edge to this before detection
 FACE_EMBEDDING_DIM = 128
-FACE_SCORE_THRESHOLD = 0.7
+
+# YuNet detection confidence. 0.7 let too much through -- plush toys, animal
+# faces, motion-blurred blobs all cleared it and became their own "person".
+# 0.87 keeps real faces (which score ~0.9-1.0) while dropping most of that.
+FACE_SCORE_THRESHOLD = 0.87
+
+# A detected box smaller than this (shorter side, in the 800px-resized frame)
+# is almost always a distant bystander or a false positive -- too few pixels
+# for a trustworthy embedding anyway.
+MIN_FACE_SHORT_SIDE = 26
+
+# Reject crops with very little high-frequency detail (variance of the
+# Laplacian) -- out-of-focus / heavily motion-blurred "faces".
+MIN_FACE_SHARPNESS = 12.0
 
 
 @dataclass
@@ -62,7 +75,16 @@ class FaceEngine:
 
         results = []
         for face in faces:
+            # YuNet row: [x, y, w, h, <5 landmark x/y pairs>, score].
+            fw, fh = float(face[2]), float(face[3])
+            if min(fw, fh) < MIN_FACE_SHORT_SIDE:
+                continue
+
             aligned = self._recognizer.alignCrop(resized, face)
+            gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
+            if cv2.Laplacian(gray, cv2.CV_64F).var() < MIN_FACE_SHARPNESS:
+                continue
+
             embedding = self._recognizer.feature(aligned)[0]
             norm = np.linalg.norm(embedding)
             if norm > 0:

@@ -48,7 +48,7 @@ def _process_faces(conn: sqlite3.Connection, face_engine: FaceEngine, photo_id: 
             thumb_path = THUMBNAILS_DIR / f"face_{person_id}.jpg"
             cv2.imwrite(str(thumb_path), face.aligned_crop)
             repo.set_person_thumbnail(conn, person_id, str(thumb_path))
-        repo.add_face(conn, photo_id, person_id, face.score)
+        repo.add_face(conn, photo_id, person_id, face.score, face.embedding)
 
 
 def _process_one(
@@ -79,7 +79,6 @@ def _process_one(
 
     meta = exif.extract(path)
     embedding = engine.embed_images(tensor[np.newaxis, ...])[0]
-    mood = mood_classifier.classify(embedding)
 
     place = None
     if meta["gps_lat"] is not None and meta["gps_lon"] is not None:
@@ -88,6 +87,11 @@ def _process_one(
     _process_faces(conn, face_engine, photo_id, bgr)
 
     ocr_text, ocr_region_count = ocr_engine.extract_text(bgr)
+    doc = is_document(ocr_region_count)
+
+    # A document has no meaningful "mood" -- skip the classification entirely
+    # so scans/receipts/screenshots don't pollute the Moods view.
+    mood = None if doc else mood_classifier.classify(embedding)
 
     return {
         "width": img.width,
@@ -99,7 +103,7 @@ def _process_one(
         "thumbnail_path": str(thumb_path),
         "embedding": embedding.tolist(),
         "ocr_text": ocr_text,
-        "is_document": is_document(ocr_region_count),
+        "is_document": doc,
         "mood": mood,
         "file_hash": file_hash,
         "phash": phash,

@@ -67,7 +67,11 @@ CREATE TABLE IF NOT EXISTS faces (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     photo_id INTEGER NOT NULL REFERENCES photos(id),
     person_id INTEGER REFERENCES people(id),
-    score REAL
+    score REAL,
+    -- serialized float32[128], L2-normalized -- the individual face vector,
+    -- kept so people can be merged/re-clustered from real data later (added
+    -- after the first release, so NULL on pre-existing rows).
+    embedding BLOB
 );
 CREATE INDEX IF NOT EXISTS idx_faces_photo_id ON faces(photo_id);
 CREATE INDEX IF NOT EXISTS idx_faces_person_id ON faces(person_id);

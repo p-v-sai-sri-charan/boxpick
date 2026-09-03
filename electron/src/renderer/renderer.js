@@ -57,6 +57,14 @@ const duplicatesToolbarEl = document.getElementById('duplicates-toolbar');
 const duplicatesViewEl = document.getElementById('duplicates-view');
 const duplicatesEmptyEl = document.getElementById('duplicates-empty');
 
+// People merge/delete selection
+const peopleBulkBarEl = document.getElementById('people-bulk-bar');
+const peopleBulkCountEl = document.getElementById('people-bulk-count');
+const peopleMergeBtn = document.getElementById('people-merge-btn');
+const peopleDeleteBtn = document.getElementById('people-delete-btn');
+const peopleBulkCancelBtn = document.getElementById('people-bulk-cancel-btn');
+const selectedPeople = new Map(); // id -> person object
+
 const bulkShareBtn = document.getElementById('bulk-share-btn');
 
 const profileModalOverlay = document.getElementById('profile-modal-overlay');
@@ -782,6 +790,7 @@ function clearMainGrid() {
 
 function showTab(tab) {
   activeTab = tab;
+  if (tab !== 'people') clearPeopleSelection();
   detailReturnTab = null;
   currentDetailCollectionId = null;
   lastDetailReopen = null;
@@ -957,15 +966,31 @@ async function loadPeopleGrid() {
   } catch (e) {
     return;
   }
+  clearPeopleSelection();
   for (const person of people) {
     const card = document.createElement('div');
     card.className = 'person-card';
+    card.dataset.personId = person.id;
+
+    const selectBtn = document.createElement('button');
+    selectBtn.className = 'person-select';
+    selectBtn.type = 'button';
+    selectBtn.textContent = '✓';
+    selectBtn.title = 'Select for merge or delete';
+    selectBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      togglePersonSelected(person, card);
+    });
+    card.appendChild(selectBtn);
 
     const img = document.createElement('img');
     img.className = 'face-thumb';
     img.src = toFileUrl(person.representative_thumbnail_path);
     img.title = 'View all photos of this person';
-    img.addEventListener('click', () => openDetail('people', person.name || 'Unnamed person', () => window.api.personPhotos(person.id)));
+    img.addEventListener('click', () => {
+      if (selectedPeople.size > 0) { togglePersonSelected(person, card); return; }
+      openDetail('people', person.name || 'Unnamed person', () => window.api.personPhotos(person.id));
+    });
 
     const count = document.createElement('div');
     count.className = 'face-count';
@@ -990,6 +1015,73 @@ async function loadPeopleGrid() {
     grid.appendChild(card);
   }
 }
+
+function togglePersonSelected(person, card) {
+  if (selectedPeople.has(person.id)) {
+    selectedPeople.delete(person.id);
+    card.classList.remove('person-selected');
+  } else {
+    selectedPeople.set(person.id, person);
+    card.classList.add('person-selected');
+  }
+  refreshPeopleBulkBar();
+}
+
+function clearPeopleSelection() {
+  selectedPeople.clear();
+  TABS.people.grid.classList.remove('people-grid-selecting');
+  TABS.people.grid.querySelectorAll('.person-card.person-selected')
+    .forEach((c) => c.classList.remove('person-selected'));
+  refreshPeopleBulkBar();
+}
+
+function refreshPeopleBulkBar() {
+  const n = selectedPeople.size;
+  peopleBulkBarEl.classList.toggle('visible', n > 0);
+  TABS.people.grid.classList.toggle('people-grid-selecting', n > 0);
+  peopleBulkCountEl.textContent = `${n} selected`;
+  peopleMergeBtn.disabled = n < 2;
+}
+
+peopleBulkCancelBtn.addEventListener('click', clearPeopleSelection);
+
+peopleMergeBtn.addEventListener('click', async () => {
+  const chosen = [...selectedPeople.values()];
+  if (chosen.length < 2) return;
+  // Keep the cluster with the most photos as the target -- it has the
+  // strongest representative embedding for future matching.
+  chosen.sort((a, b) => (b.face_count || 0) - (a.face_count || 0) || a.id - b.id);
+  const target = chosen[0];
+  const sources = chosen.slice(1).map((p) => p.id);
+  const named = chosen.find((p) => p.name)?.name;
+  if (!confirm(`Merge ${chosen.length} face groups into one${named ? ` ("${named}")` : ''}? Future photos of this person will use the combined data.`)) return;
+  peopleMergeBtn.disabled = true;
+  try {
+    await window.api.mergePeople(target.id, sources);
+    setStatus('Merged.');
+  } catch (e) {
+    alert(`Couldn't merge: ${e}`);
+  }
+  clearPeopleSelection();
+  await TABS.people.load();
+});
+
+peopleDeleteBtn.addEventListener('click', async () => {
+  const chosen = [...selectedPeople.values()];
+  if (chosen.length === 0) return;
+  if (!confirm(`Remove ${chosen.length} face group${chosen.length === 1 ? '' : 's'}? The photos are kept — only the grouping is deleted.`)) return;
+  peopleDeleteBtn.disabled = true;
+  try {
+    for (const p of chosen) await window.api.deletePerson(p.id);
+    setStatus('Removed.');
+  } catch (e) {
+    alert(`Couldn't delete: ${e}`);
+  } finally {
+    peopleDeleteBtn.disabled = false;
+  }
+  clearPeopleSelection();
+  await TABS.people.load();
+});
 
 // ---------- Places grid ----------
 

@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('api', {
   listPeople: () => ipcRenderer.invoke('sidecar:listPeople'),
   personPhotos: (personId) => ipcRenderer.invoke('sidecar:personPhotos', personId),
   renamePerson: (personId, name) => ipcRenderer.invoke('sidecar:renamePerson', personId, name),
+  deletePerson: (personId) => ipcRenderer.invoke('sidecar:deletePerson', personId),
+  mergePeople: (targetId, sourceIds) => ipcRenderer.invoke('sidecar:mergePeople', targetId, sourceIds),
   listCollections: (kind) => ipcRenderer.invoke('sidecar:listCollections', kind),
   createCollection: (kind, name) => ipcRenderer.invoke('sidecar:createCollection', kind, name),
   deleteCollection: (collectionId) => ipcRenderer.invoke('sidecar:deleteCollection', collectionId),
