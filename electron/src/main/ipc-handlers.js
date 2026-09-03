@@ -30,6 +30,41 @@ function sharePhotosViaClipboard(filePaths) {
   });
 }
 
+// Pull one file back out of the Windows Recycle Bin by its original path.
+// Uses the Shell.Application COM object; the "Restore" verb text is
+// localized, so we match a set of known translations and fall back to the
+// last verb (Explorer lists Restore first). Rejects if the item isn't found.
+function restoreFromRecycleBin(originalPath) {
+  return new Promise((resolve, reject) => {
+    const script = `
+$ErrorActionPreference = 'Stop'
+$target = ${JSON.stringify(originalPath)}
+$name = Split-Path $target -Leaf
+$dir  = Split-Path $target -Parent
+$shell = New-Object -ComObject Shell.Application
+$bin = $shell.Namespace(0xA)
+$done = $false
+foreach ($item in @($bin.Items())) {
+  $from = ''
+  try { $from = [string]$item.ExtendedProperty('System.Recycle.DeletedFrom') } catch {}
+  if ($item.Name -eq $name -and ($from -eq $dir -or $from -eq $target -or $from -eq ($dir + '\\'))) {
+    $restoreNames = @('Restore','Restaurer','Wiederherstellen','Restaurar','Ripristina','Herstellen','Przywroc','Herstel','还原','復元')
+    $verbs = @($item.Verbs())
+    $v = $verbs | Where-Object { ($_.Name -replace '&','') -in $restoreNames } | Select-Object -First 1
+    if (-not $v -and $verbs.Count -gt 0) { $v = $verbs[0] }
+    if ($v) { $v.DoIt(); $done = $true; break }
+  }
+}
+if (-not $done) { throw 'not found in recycle bin' }
+`;
+    const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
+    let stderr = '';
+    proc.stderr.on('data', (d) => { stderr += d; });
+    proc.on('close', (code) => (code === 0 ? resolve() : reject(new Error(stderr.trim() || `restore exited ${code}`))));
+    proc.on('error', reject);
+  });
+}
+
 function registerIpcHandlers(sidecar, getMainWindow) {
   ipcMain.handle('sidecar:health', () => sidecar.call('/health'));
   ipcMain.handle('sidecar:systemInfo', () => sidecar.call('/system/info'));
@@ -171,6 +206,44 @@ function registerIpcHandlers(sidecar, getMainWindow) {
     await shell.trashItem(filePath);
     return sidecar.call(`/photos/${photoId}`, { method: 'DELETE' });
   });
+
+  // Batch version for "remove all duplicates in this group". Per-item result
+  // so the renderer can show "removed 3, 1 failed" and offer undo on the ones
+  // that worked. Never throws for a single bad item.
+  ipcMain.handle('shell:trashPhotos', async (event, items) => {
+    const results = [];
+    for (const { photoId, path: filePath } of items || []) {
+      try {
+        await shell.trashItem(filePath);
+        await sidecar.call(`/photos/${photoId}`, { method: 'DELETE' });
+        results.push({ photoId, path: filePath, ok: true });
+      } catch (e) {
+        results.push({ photoId, path: filePath, ok: false, error: String(e && e.message ? e.message : e) });
+      }
+    }
+    return { results };
+  });
+
+  // Undo: try to pull the file back out of the Recycle Bin, then re-link the
+  // library row. If the OS restore fails (locale, item purged) we still
+  // restore the row and tell the renderer the file must be recovered by hand.
+  ipcMain.handle('shell:restorePhoto', async (event, photoId, filePath) => {
+    let fileRestored = false;
+    try {
+      await restoreFromRecycleBin(filePath);
+      fileRestored = true;
+    } catch { /* fall through -- report it */ }
+    // Only re-link the library row if the file is actually back on disk,
+    // otherwise the row would point at a missing file.
+    if (fileRestored) {
+      try {
+        await sidecar.call(`/photos/${photoId}/restore`, { method: 'POST' });
+      } catch { /* sidecar may be down; row stays deleted, file is safe */ }
+    }
+    return { fileRestored };
+  });
+
+  ipcMain.handle('shell:openRecycleBin', () => shell.openExternal('shell:RecycleBinFolder'));
 
   ipcMain.handle('shell:sharePhotos', (event, filePaths) => sharePhotosViaClipboard(filePaths));
 

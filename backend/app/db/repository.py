@@ -868,6 +868,17 @@ def soft_delete_photo(conn: sqlite3.Connection, photo_id: int) -> bool:
     return True
 
 
+def restore_photo(conn: sqlite3.Connection, photo_id: int) -> bool:
+    """Flip a soft-deleted row back to indexed (duplicate-removal undo). The
+    embedding / faces / OCR are all still there, so nothing needs re-indexing."""
+    row = conn.execute("SELECT id, status FROM photos WHERE id = ?", (photo_id,)).fetchone()
+    if row is None:
+        return False
+    if row["status"] == "deleted":
+        conn.execute("UPDATE photos SET status = 'indexed' WHERE id = ?", (photo_id,))
+    return True
+
+
 # "similar" tier -- burst frames / the same scene shot twice. CLIP alone at
 # 0.97 flagged genuinely different photos (same person, same outfit/room,
 # different expression), so a pair now needs ALL of:
@@ -920,11 +931,36 @@ def _clusters_from_pairs(n: int, pairs: list[tuple[int, int]]) -> list[list[int]
 _ORIGINAL_UNLIKELY_HINTS = ("screenshot", "screen shot", "screen_shot", "whatsapp", "-edited", "_edited", "(copy)", " copy.")
 
 
-def _pick_keeper(photos: list[dict]) -> None:
-    """Set `keep` (bool) on exactly one photo in the group and `keep_reason`
-    on it. Favours the copy most likely to be the untouched original:
-    real capture date, GPS, highest resolution, largest file; penalises
-    screenshots / chat-app re-saves / obvious edited copies."""
+def _human_bytes(n: int | None) -> str:
+    n = n or 0
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
+        n /= 1024
+    return f"{n:.1f} GB"
+
+
+def _photo_facts(p: dict) -> dict:
+    """The comparable attributes the UI shows on every file in a group."""
+    w, h = p.get("width") or 0, p.get("height") or 0
+    return {
+        "resolution": f"{w} × {h}" if w and h else None,
+        "megapixels": round(w * h / 1_000_000, 1) if w and h else None,
+        "size_human": _human_bytes(p.get("size")),
+        "has_date": bool(p.get("date_taken")),
+        "has_gps": p.get("gps_lat") is not None,
+        "folder": (p.get("path") or "").replace("\\", "/").rsplit("/", 1)[0].rsplit("/", 1)[-1] or None,
+    }
+
+
+def _pick_keeper(photos: list[dict], tier: str) -> None:
+    """Set `keep` (bool) on exactly one photo, plus transparent reasoning:
+      - every photo gets `facts` (resolution / mp / size / date / gps / folder)
+      - the keeper gets `keep_reason` (why it won vs the rest)
+      - every non-keeper gets `dup_note` (why it wasn't chosen)
+
+    Keeper preference: real capture date, GPS, highest resolution, largest
+    file; screenshots / chat re-saves / edited copies are penalised."""
     best_i, best_score = 0, None
     for i, p in enumerate(photos):
         name = (p.get("path") or "").lower()
@@ -936,31 +972,70 @@ def _pick_keeper(photos: list[dict]) -> None:
             score += 1.5
         if any(h in name for h in _ORIGINAL_UNLIKELY_HINTS):
             score -= 4
+        p["_score"] = score
         if best_score is None or score > best_score:
             best_i, best_score = i, score
 
     for i, p in enumerate(photos):
         p["keep"] = i == best_i
+        p["facts"] = _photo_facts(p)
 
     kp = photos[best_i]
-    bits = []
-    if kp.get("width") and kp.get("height"):
-        bits.append(f"{kp['width']}×{kp['height']}")
-    if kp.get("date_taken"):
-        bits.append("capture date")
-    if kp.get("gps_lat") is not None:
-        bits.append("GPS")
-    kp["keep_reason"] = "Suggested keeper" + (f" · {', '.join(bits)}" if bits else "")
+    kf = kp["facts"]
+    others = [p for i, p in enumerate(photos) if i != best_i]
+
+    # Keeper reason: name the attribute that actually separates it.
+    if tier == "exact":
+        kp["keep_reason"] = "Kept as the group's original — the others are byte-for-byte identical copies"
+    else:
+        reasons = []
+        if kf["has_gps"] and not all(o["facts"]["has_gps"] for o in others):
+            reasons.append("only copy with GPS location")
+        if kf["has_date"] and not all(o["facts"]["has_date"] for o in others):
+            reasons.append("has the original capture date")
+        best_mp = max((o["facts"]["megapixels"] or 0) for o in others) if others else 0
+        if (kf["megapixels"] or 0) > best_mp + 0.05:
+            reasons.append(f"highest resolution ({kf['resolution']})")
+        best_size = max((o.get("size") or 0) for o in others) if others else 0
+        if (kp.get("size") or 0) > best_size:
+            reasons.append(f"largest file ({kf['size_human']})")
+        if not reasons:
+            reasons.append("closest to an untouched original")
+        kp["keep_reason"] = "Suggested keeper — " + "; ".join(reasons[:2])
+
+    # Non-keeper notes.
+    for p in others:
+        f = p["facts"]
+        if tier == "exact":
+            p["dup_note"] = "identical file"
+            continue
+        note = None
+        if any(h in (p.get("path") or "").lower() for h in _ORIGINAL_UNLIKELY_HINTS):
+            note = "looks like a re-saved / edited copy"
+        elif kf["has_gps"] and not f["has_gps"]:
+            note = "no GPS location"
+        elif kf["has_date"] and not f["has_date"]:
+            note = "no capture date"
+        elif (kf["megapixels"] or 0) > (f["megapixels"] or 0) + 0.05:
+            note = f"lower resolution ({f['resolution']})"
+        elif (kp.get("size") or 0) > (p.get("size") or 0):
+            note = f"smaller file ({f['size_human']})"
+        else:
+            note = "near-identical to the keeper"
+        p["dup_note"] = note
+
+    for p in photos:
+        p.pop("_score", None)
 
 
-def _group_payload(rows: list[sqlite3.Row], idxs: list[int]) -> list[dict]:
+def _group_payload(rows: list[sqlite3.Row], idxs: list[int], tier: str) -> list[dict]:
     photos = []
     for i in idxs:
         photos.append({
             k: rows[i][k] for k in rows[i].keys()
             if k not in ("embedding", "phash", "capture_sig")
         })
-    _pick_keeper(photos)
+    _pick_keeper(photos, tier)
     photos.sort(key=lambda p: (0 if p["keep"] else 1, p.get("date_taken") or "", p["photo_id"]))
     return photos
 
@@ -1216,16 +1291,16 @@ def find_duplicate_groups(
                         sim_pairs.append((a, b))
         similar_groups = [g for g in (register(c) for c in _clusters_from_pairs(n, sim_pairs)) if g]
 
-    def build(groups: list[list[int]]) -> list[list[dict]]:
-        out = [_group_payload(rows, g) for g in groups]
+    def build(groups: list[list[int]], tier: str) -> list[list[dict]]:
+        out = [_group_payload(rows, g, tier) for g in groups]
         out.sort(key=lambda grp: -len(grp))
         return out
 
     result = {
-        "exact": build(exact_groups),
-        "near": build(near_groups),
-        "capture": build(capture_groups),
-        "similar": build(similar_groups),
+        "exact": build(exact_groups, "exact"),
+        "near": build(near_groups, "near"),
+        "capture": build(capture_groups, "capture"),
+        "similar": build(similar_groups, "similar"),
     }
 
     reclaimable = 0

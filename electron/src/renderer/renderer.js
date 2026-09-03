@@ -1273,10 +1273,10 @@ async function runOnThisDay() {
 // ---------- Duplicates ----------
 
 const DUP_TIERS = [
-  { key: 'exact', title: 'Identical files', blurb: 'Byte-for-byte copies of the same file. Safe to remove all but one.' },
+  { key: 'exact', title: 'Identical files', blurb: 'Byte-for-byte copies of the same file — always safe to remove all but one.' },
   { key: 'near', title: 'Same photo, different file', blurb: 'One image re-saved, resized, or stripped of metadata. Visually identical.' },
-  { key: 'capture', title: 'Same shot, different renditions', blurb: 'RAW/JPEG/HEIC versions of one photo, or an edit — matched by camera, exact shutter time, and matching pixels.' },
-  { key: 'similar', title: 'Same moment', blurb: 'Burst frames or the same scene shot seconds apart — different expressions of one person are not grouped here. Glance before removing.' },
+  { key: 'capture', title: 'Same shot, different renditions', blurb: 'RAW/JPEG/HEIC versions of one photo, or an EXIF-preserving edit — matched by camera, exact shutter time and matching pixels.' },
+  { key: 'similar', title: 'Same moment', blurb: 'Burst frames or the same scene shot seconds apart. Different expressions of one person are not grouped here — but glance before removing.' },
 ];
 
 function formatBytes(n) {
@@ -1310,13 +1310,17 @@ async function loadDuplicatesView() {
 
   if (total === 0) return;
 
-  const reclaim = data.stats?.reclaimable_bytes || 0;
-  if (reclaim > 0) {
-    const summary = document.createElement('div');
-    summary.className = 'dup-summary glass';
-    summary.innerHTML = `Reclaim up to <strong>${formatBytes(reclaim)}</strong> across ${data.stats.groups} group${data.stats.groups === 1 ? '' : 's'} — keepers are pre-selected, nothing is removed until you say so.`;
-    duplicatesViewEl.appendChild(summary);
-  }
+  const stats = data.stats || {};
+  const reclaim = stats.reclaimable_bytes || 0;
+  const removableCount = Math.max(0, (stats.photos || 0) - (stats.groups || 0));
+  const banner = document.createElement('div');
+  banner.className = 'reclaim-banner';
+  banner.innerHTML = `
+    <div class="num">${formatBytes(reclaim)}</div>
+    <div class="txt">reclaimable — <strong>${removableCount.toLocaleString()}</strong> duplicate file${removableCount === 1 ? '' : 's'}
+    across <strong>${(stats.groups || 0).toLocaleString()}</strong> group${stats.groups === 1 ? '' : 's'}.
+    One keeper is pre-selected per group; nothing is removed until you confirm, and removals go to the Recycle Bin.</div>`;
+  duplicatesViewEl.appendChild(banner);
 
   for (const tier of DUP_TIERS) {
     const groups = data[tier.key] || [];
@@ -1335,14 +1339,42 @@ async function loadDuplicatesView() {
   }
 }
 
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+}
+
+function dupFactsHtml(facts) {
+  if (!facts) return '';
+  const bits = [];
+  if (facts.resolution) bits.push(`<span class="fact-strong">${esc(facts.resolution)}</span>`);
+  if (facts.size_human) bits.push(esc(facts.size_human));
+  bits.push(facts.has_date ? '<span class="fact-yes">date ✓</span>' : '<span class="fact-no">no date</span>');
+  bits.push(facts.has_gps ? '<span class="fact-yes">GPS ✓</span>' : '<span class="fact-no">no GPS</span>');
+  let html = bits.join(' · ');
+  if (facts.folder) html += `<br><span class="fact-no">in /${esc(facts.folder)}</span>`;
+  return html;
+}
+
 function renderDuplicateGroup(group, tierKey) {
   const container = document.createElement('div');
   container.className = 'dup-group glass';
 
+  const removable = group.filter((p) => !p.keep);
+
+  const top = document.createElement('div');
+  top.className = 'dup-group-top';
   const label = document.createElement('div');
   label.className = 'dup-group-label';
-  label.textContent = `${group.length} files`;
-  container.appendChild(label);
+  label.textContent = `${group.length} files · ${removable.length} duplicate${removable.length === 1 ? '' : 's'}`;
+  top.appendChild(label);
+
+  const groupBtn = document.createElement('button');
+  groupBtn.className = 'dup-group-remove';
+  groupBtn.textContent = `Remove ${removable.length} → Recycle Bin`;
+  groupBtn.disabled = removable.length === 0;
+  groupBtn.addEventListener('click', () => removeDuplicates(removable, container, groupBtn, `all ${removable.length} duplicate${removable.length === 1 ? '' : 's'} in this group`));
+  top.appendChild(groupBtn);
+  container.appendChild(top);
 
   const row = document.createElement('div');
   row.className = 'dup-row';
@@ -1351,11 +1383,12 @@ function renderDuplicateGroup(group, tierKey) {
     const item = document.createElement('div');
     item.className = 'dup-item';
     if (photo.keep) item.classList.add('is-keeper');
+    item.dataset.photoId = photo.photo_id;
 
     if (photo.keep) {
       const badge = document.createElement('div');
       badge.className = 'dup-keep-badge';
-      badge.textContent = photo.keep_reason || 'Suggested keeper';
+      badge.textContent = 'Keeper';
       item.appendChild(badge);
     }
 
@@ -1371,31 +1404,27 @@ function renderDuplicateGroup(group, tierKey) {
     });
     item.appendChild(img);
 
+    const facts = document.createElement('div');
+    facts.className = 'dup-facts';
+    facts.innerHTML = dupFactsHtml(photo.facts);
+    item.appendChild(facts);
+
+    const why = document.createElement('div');
+    if (photo.keep) {
+      why.className = 'dup-why keeper';
+      why.textContent = photo.keep_reason || 'Suggested keeper';
+    } else if (photo.dup_note) {
+      why.className = 'dup-why loser';
+      why.textContent = photo.dup_note;
+    }
+    if (why.textContent) item.appendChild(why);
+
     const trashBtn = document.createElement('button');
     trashBtn.className = 'dup-trash-btn';
-    trashBtn.textContent = photo.keep ? 'Remove anyway' : '🗑 Recycle Bin';
-    trashBtn.addEventListener('click', async () => {
-      if (!confirm(`Send "${photo.path.split(/[\\/]/).pop()}" to the Recycle Bin? This is reversible from there.`)) return;
-      trashBtn.disabled = true;
-      trashBtn.textContent = 'Removing...';
-      try {
-        await window.api.trashAndDeletePhoto(photo.photo_id, photo.path);
-        item.remove();
-        if (row.children.length <= 1) {
-          const section = container.closest('.dup-section');
-          container.remove();
-          if (section && section.querySelectorAll('.dup-group').length === 0) section.remove();
-        }
-        if (duplicatesViewEl.querySelectorAll('.dup-group').length === 0) {
-          duplicatesViewEl.innerHTML = '';
-          duplicatesEmptyEl.classList.remove('hidden');
-          duplicatesViewEl.classList.add('hidden');
-        }
-      } catch (e) {
-        alert(`Couldn't remove that photo: ${e}`);
-        trashBtn.disabled = false;
-        trashBtn.textContent = photo.keep ? 'Remove anyway' : '🗑 Recycle Bin';
-      }
+    trashBtn.textContent = photo.keep ? 'Remove the keeper' : '🗑 Recycle Bin';
+    trashBtn.addEventListener('click', () => {
+      const name = photo.path.split(/[\\/]/).pop();
+      removeDuplicates([photo], container, trashBtn, `"${name}"${photo.keep ? ' (this is the suggested keeper)' : ''}`);
     });
     item.appendChild(trashBtn);
 
@@ -1405,6 +1434,100 @@ function renderDuplicateGroup(group, tierKey) {
   container.appendChild(row);
   return container;
 }
+
+// Shared removal path for the per-photo and per-group buttons.
+async function removeDuplicates(photos, container, triggerBtn, description) {
+  if (photos.length === 0) return;
+  if (!confirm(`Send ${description} to the Recycle Bin?\n\nReversible: you can Undo right after, or restore from the Recycle Bin later.`)) return;
+
+  const original = triggerBtn.textContent;
+  triggerBtn.disabled = true;
+  triggerBtn.textContent = 'Removing…';
+
+  let results = [];
+  try {
+    ({ results } = await window.api.trashPhotos(photos.map((p) => ({ photoId: p.photo_id, path: p.path }))));
+  } catch (e) {
+    alert(`Couldn't remove: ${e}`);
+    triggerBtn.disabled = false;
+    triggerBtn.textContent = original;
+    return;
+  }
+
+  const removed = [];
+  const failed = [];
+  for (const r of results) {
+    if (r.ok) {
+      removed.push({ photoId: r.photoId, path: r.path });
+      const el = container.querySelector(`.dup-item[data-photo-id="${r.photoId}"]`);
+      if (el) el.remove();
+    } else {
+      failed.push(r);
+    }
+  }
+
+  // Collapse a group that no longer has ≥2 files.
+  const remainingItems = container.querySelectorAll('.dup-item').length;
+  if (remainingItems <= 1) {
+    const section = container.closest('.dup-section');
+    container.remove();
+    if (section && section.querySelectorAll('.dup-group').length === 0) section.remove();
+  } else {
+    // refresh the group's remove button + label
+    const stillRemovable = [...container.querySelectorAll('.dup-item:not(.is-keeper)')].length;
+    const gb = container.querySelector('.dup-group-remove');
+    if (gb) { gb.textContent = `Remove ${stillRemovable} → Recycle Bin`; gb.disabled = stillRemovable === 0; }
+    const lb = container.querySelector('.dup-group-label');
+    if (lb) lb.textContent = `${remainingItems} files · ${stillRemovable} duplicate${stillRemovable === 1 ? '' : 's'}`;
+  }
+
+  if (duplicatesViewEl.querySelectorAll('.dup-group').length === 0) {
+    duplicatesViewEl.innerHTML = '';
+    duplicatesEmptyEl.classList.remove('hidden');
+    duplicatesViewEl.classList.add('hidden');
+  }
+
+  if (removed.length) showUndoToast(removed);
+  if (failed.length) {
+    setStatus(`${failed.length} file${failed.length === 1 ? '' : 's'} couldn't be removed (locked or already gone).`);
+  }
+}
+
+// ---- Undo toast ----
+let dupUndoStack = [];
+let dupUndoTimer = null;
+const dupUndoToastEl = document.getElementById('dup-undo-toast');
+const dupUndoMsgEl = document.getElementById('dup-undo-msg');
+
+function showUndoToast(removed) {
+  dupUndoStack = removed;
+  dupUndoMsgEl.textContent = `Moved ${removed.length} file${removed.length === 1 ? '' : 's'} to the Recycle Bin.`;
+  dupUndoToastEl.classList.add('visible');
+  clearTimeout(dupUndoTimer);
+  dupUndoTimer = setTimeout(() => dupUndoToastEl.classList.remove('visible'), 9000);
+}
+
+document.getElementById('dup-undo-btn').addEventListener('click', async () => {
+  const items = dupUndoStack.slice();
+  dupUndoStack = [];
+  dupUndoToastEl.classList.remove('visible');
+  if (items.length === 0) return;
+  setStatus(`Restoring ${items.length} file${items.length === 1 ? '' : 's'}…`);
+  let ok = 0;
+  let manual = 0;
+  for (const it of items) {
+    try {
+      const r = await window.api.restorePhoto(it.photoId, it.path);
+      if (r.fileRestored) ok++; else manual++;
+    } catch { manual++; }
+  }
+  if (activeTab === 'duplicates') await loadDuplicatesView();
+  setStatus(manual === 0
+    ? `Restored ${ok} file${ok === 1 ? '' : 's'}.`
+    : `Restored ${ok}. ${manual} still in the Recycle Bin — use the Recycle Bin button to restore ${manual === 1 ? 'it' : 'them'} by hand.`);
+});
+
+document.getElementById('dup-rbin-btn').addEventListener('click', () => window.api.openRecycleBin());
 
 // ---------- Selection & bulk actions ----------
 

@@ -543,19 +543,50 @@
   #duplicates-view { padding: 18px var(--gutter); max-width: var(--page-max); margin: 0 auto; display: flex; flex-direction: column; gap: 22px; }
   .dup-summary { padding: 12px 16px; font-size: 13px; color: var(--ink-soft); border-radius: 12px; }
   .dup-summary strong { color: var(--ink); }
+
+  /* Prominent reclaim banner */
+  .reclaim-banner { display: flex; align-items: center; gap: 18px; padding: 18px 20px; border-radius: 16px;
+    border: 1px solid var(--orange); background: linear-gradient(135deg, rgba(255,122,61,0.14), transparent 75%); }
+  .reclaim-banner .num { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; color: var(--ink); line-height: 1; white-space: nowrap; }
+  .reclaim-banner .txt { font-size: 12.5px; color: var(--ink-soft); }
+  .reclaim-banner .txt strong { color: var(--ink); }
+  @media (max-width: 520px) { .reclaim-banner { flex-direction: column; align-items: flex-start; gap: 8px; } }
+
   .dup-section { display: flex; flex-direction: column; gap: 12px; }
   .dup-section-head h3 { margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
   .dup-section-head p { margin: 3px 0 0; font-size: 12px; color: var(--ink-soft); }
   .dup-count { font-size: 11px; font-weight: 700; color: var(--ink-soft); background: rgba(120, 90, 50, 0.12); border-radius: 20px; padding: 1px 8px; }
   .dup-group { padding: 14px; }
-  .dup-group-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 10px; }
+  .dup-group-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+  .dup-group-label { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+  .dup-group-remove { padding: 5px 11px; font-size: 11px; font-weight: 600; background: transparent; box-shadow: none;
+    color: var(--ink-soft); border: 1px solid rgba(120, 90, 50, 0.3); border-radius: 8px; white-space: nowrap; }
+  .dup-group-remove:hover:not(:disabled) { background: #e0503a; color: #fff; border-color: #e0503a; }
   .dup-item.is-keeper img { outline: 2px solid rgba(76, 155, 90, 0.9); outline-offset: 2px; }
   .dup-row { display: flex; gap: 12px; flex-wrap: wrap; }
-  .dup-item { position: relative; width: 140px; }
-  .dup-item img { width: 140px; height: 110px; object-fit: cover; border-radius: 10px; display: block; background: rgba(120, 90, 50, 0.08); }
+  .dup-item { position: relative; width: 150px; }
+  .dup-item img { width: 150px; height: 112px; object-fit: cover; border-radius: 10px; display: block; background: rgba(120, 90, 50, 0.08); cursor: zoom-in; }
   .dup-keep-badge { position: absolute; top: 6px; left: 6px; right: 6px; background: rgba(76, 155, 90, 0.94); color: #fff; font-size: 9px; font-weight: 700; padding: 3px 7px; border-radius: 8px; line-height: 1.25; }
+  .dup-facts { margin-top: 5px; font-size: 10.5px; line-height: 1.4; color: var(--ink-soft); }
+  .dup-facts .fact-strong { color: var(--ink); font-weight: 600; }
+  .dup-facts .fact-yes { color: rgba(76,155,90,0.95); }
+  .dup-facts .fact-no { color: var(--ink-soft); opacity: 0.7; }
+  .dup-why { margin-top: 3px; font-size: 10px; line-height: 1.35; }
+  .dup-why.keeper { color: rgba(76,155,90,0.95); }
+  .dup-why.loser { color: var(--orange-deep, #e0503a); }
   .dup-trash-btn { width: 100%; margin-top: 6px; padding: 5px 8px; font-size: 11px; background: transparent; box-shadow: none; color: var(--ink-soft); border: 1px solid rgba(120, 90, 50, 0.25); }
   .dup-trash-btn:hover:not(:disabled) { background: #e0503a; color: #fff; border-color: #e0503a; }
+
+  /* Undo toast for duplicate removals */
+  #dup-undo-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%) translateY(20px);
+    display: none; align-items: center; gap: 14px; padding: 12px 16px; border-radius: 12px;
+    background: var(--ink); color: #fff; font-size: 13px; box-shadow: 0 12px 40px rgba(0,0,0,0.28);
+    z-index: 60; opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease; max-width: min(92vw, 560px); }
+  #dup-undo-toast.visible { display: flex; opacity: 1; transform: translateX(-50%) translateY(0); }
+  #dup-undo-toast button { padding: 5px 12px; font-size: 12px; font-weight: 600; box-shadow: none; }
+  #dup-undo-toast .undo-btn { background: var(--orange); color: #2a1206; }
+  #dup-undo-toast .rbin-btn { background: transparent; color: #fff; border: 1px solid rgba(255,255,255,0.35); }
+  #dup-undo-toast .toast-msg { flex: 1; min-width: 0; }
 
   @media (max-width: 640px) {
     header { padding: 12px 14px; }
@@ -818,6 +849,13 @@
   <!-- Right-click context menu -->
   <div id="context-menu" class="hidden">
     <button id="context-menu-show">&#128193; Show file location</button>
+  </div>
+
+  <!-- Undo toast for duplicate removals -->
+  <div id="dup-undo-toast">
+    <span class="toast-msg" id="dup-undo-msg"></span>
+    <button class="undo-btn" id="dup-undo-btn">Undo</button>
+    <button class="rbin-btn" id="dup-rbin-btn">Recycle Bin</button>
   </div>
 
   <!-- Diagnostics modal -->
