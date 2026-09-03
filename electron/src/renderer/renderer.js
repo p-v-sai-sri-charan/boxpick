@@ -534,6 +534,10 @@ const LOCKED_BANNER = {
   setup_incomplete: 'BoxPick needs to reach the licensing service once. Connect to the internet and restart.',
 };
 
+// Set by loadDuplicatesView so the trial banner + paywall can quote a real
+// "reclaim X GB" figure — the strongest single reason to convert.
+let lastReclaimBytes = 0;
+
 function applyLicenseState() {
   if (!licenseState.configured) {
     trialBannerEl.classList.add('hidden');
@@ -542,8 +546,18 @@ function applyLicenseState() {
   trialBannerEl.classList.remove('urgent');
   if (licenseState.state === 'trial') {
     const days = licenseState.trial_days_left;
-    trialBannerText.textContent = `${days} day${days === 1 ? '' : 's'} left in your free trial.`;
+    let msg = `${days} day${days === 1 ? '' : 's'} left in your free trial.`;
+    if (lastReclaimBytes > 500 * 1024 * 1024) {
+      msg += `  ${formatBytes(lastReclaimBytes)} of duplicates found — clean them up before it ends.`;
+    }
+    trialBannerText.textContent = msg;
     trialBannerEl.classList.remove('hidden');
+  } else if (licenseState.state === 'expired') {
+    trialBannerText.textContent = lastReclaimBytes > 100 * 1024 * 1024
+      ? `Trial ended — subscribe to reclaim ${formatBytes(lastReclaimBytes)} of duplicates and keep searching.`
+      : LOCKED_BANNER.expired;
+    trialBannerEl.classList.remove('hidden');
+    trialBannerEl.classList.add('urgent');
   } else if (LOCKED_BANNER[licenseState.state]) {
     trialBannerText.textContent = LOCKED_BANNER[licenseState.state];
     trialBannerEl.classList.remove('hidden');
@@ -597,7 +611,16 @@ async function loadPaywallPricing() {
   }
 }
 
-function openPaywall() {
+const PAYWALL_DEFAULT_TITLE = 'Subscribe to BoxPick';
+const PAYWALL_DEFAULT_SUB = "Everything you've already indexed stays right where it is — subscribing just unlocks new search, new indexing, and removing duplicates.";
+const paywallTitleEl = document.getElementById('paywall-title');
+const paywallSubEl = document.getElementById('paywall-sub');
+
+// ctx: optional { title, sub } for a contextual pitch (e.g. from the
+// duplicates view — "reclaim 4.2 GB").
+function openPaywall(ctx) {
+  paywallTitleEl.textContent = (ctx && ctx.title) || PAYWALL_DEFAULT_TITLE;
+  paywallSubEl.textContent = (ctx && ctx.sub) || PAYWALL_DEFAULT_SUB;
   paywallErrorEl.classList.add('hidden');
   paywallEmailInput.value = cachedProfileEmail || paywallEmailInput.value || '';
   paywallOverlay.classList.add('visible');
@@ -616,7 +639,7 @@ function isLockedOut() {
   return licenseState.configured && !licenseState.allowed;
 }
 
-trialBannerSubscribeBtn.addEventListener('click', openPaywall);
+trialBannerSubscribeBtn.addEventListener('click', () => openPaywall());
 paywallCloseBtn.addEventListener('click', closePaywall);
 paywallOverlay.addEventListener('click', (e) => {
   if (e.target === paywallOverlay) closePaywall();
@@ -746,6 +769,15 @@ clearFiltersBtn.addEventListener('click', () => {
   el.addEventListener('change', () => { if (activeTab === 'search') runSearch(); })
 );
 
+function fmtEta(sec) {
+  if (sec < 90) return 'under a minute';
+  const m = Math.round(sec / 60);
+  if (m < 60) return `~${m} min`;
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  return rm ? `~${h}h ${rm}m` : `~${h}h`;
+}
+
 function renderProgress(status) {
   const isActive = status.running || status.pending > 0;
   progressRowEl.classList.toggle('visible', isActive);
@@ -753,10 +785,16 @@ function renderProgress(status) {
 
   const pct = status.total > 0 ? Math.round((status.indexed / status.total) * 100) : 0;
   progressBarFillEl.style.width = `${pct}%`;
+
+  let tail = '';
+  if (status.paused) tail = ' — paused';
+  else if (!status.running) tail = ' — stopped';
+  else if (status.eta_seconds != null) tail = ` · ${fmtEta(status.eta_seconds)} left`;
+  else if (status.rate_per_min) tail = ` · ~${Math.round(status.rate_per_min * 60).toLocaleString()}/hr`;
+
   progressTextEl.textContent =
-    `${status.indexed}/${status.total}` +
-    (status.errors ? ` (${status.errors} errors)` : '') +
-    (status.paused ? ' -- paused' : status.running ? '' : ' -- stopped');
+    `${status.indexed.toLocaleString()} / ${status.total.toLocaleString()}` +
+    (status.errors ? ` (${status.errors} err)` : '') + tail;
 
   pauseResumeBtn.textContent = status.paused ? 'Resume' : 'Pause';
   pauseResumeBtn.style.display = status.running || status.paused ? 'inline-block' : 'none';
@@ -1313,14 +1351,32 @@ async function loadDuplicatesView() {
   const stats = data.stats || {};
   const reclaim = stats.reclaimable_bytes || 0;
   const removableCount = Math.max(0, (stats.photos || 0) - (stats.groups || 0));
+  lastReclaimBytes = reclaim;
+  applyLicenseState(); // let the trial banner quote the figure
+
+  let contextLine = 'One keeper is pre-selected per group; nothing is removed until you confirm, and removals go to the Recycle Bin.';
+  if (licenseState.configured && licenseState.state === 'expired') {
+    contextLine = 'Your trial has ended — <a href="#" id="dup-reclaim-subscribe" style="color:var(--orange-deep);font-weight:600;">subscribe to reclaim this space</a>. The groups and keeper picks stay visible either way.';
+  } else if (licenseState.configured && licenseState.state === 'trial' && typeof licenseState.trial_days_left === 'number') {
+    contextLine = `You have ${licenseState.trial_days_left} day${licenseState.trial_days_left === 1 ? '' : 's'} of trial left — plenty of time to clean this up. Removals go to the Recycle Bin.`;
+  }
+
   const banner = document.createElement('div');
   banner.className = 'reclaim-banner';
   banner.innerHTML = `
     <div class="num">${formatBytes(reclaim)}</div>
     <div class="txt">reclaimable — <strong>${removableCount.toLocaleString()}</strong> duplicate file${removableCount === 1 ? '' : 's'}
     across <strong>${(stats.groups || 0).toLocaleString()}</strong> group${stats.groups === 1 ? '' : 's'}.
-    One keeper is pre-selected per group; nothing is removed until you confirm, and removals go to the Recycle Bin.</div>`;
+    ${contextLine}</div>`;
   duplicatesViewEl.appendChild(banner);
+  const subLink = document.getElementById('dup-reclaim-subscribe');
+  if (subLink) subLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    openPaywall({
+      title: `Reclaim ${formatBytes(reclaim)} of duplicate photos`,
+      sub: 'Subscribing unlocks removing duplicates plus new search and indexing. Everything already found stays exactly as it is.',
+    });
+  });
 
   for (const tier of DUP_TIERS) {
     const groups = data[tier.key] || [];
@@ -1438,6 +1494,17 @@ function renderDuplicateGroup(group, tierKey) {
 // Shared removal path for the per-photo and per-group buttons.
 async function removeDuplicates(photos, container, triggerBtn, description) {
   if (photos.length === 0) return;
+
+  // Removing duplicates is a paid action once the trial ends — but the
+  // groups, the reclaim figure and the keeper reasoning all stay visible.
+  if (isLockedOut()) {
+    openPaywall({
+      title: lastReclaimBytes > 0 ? `Reclaim ${formatBytes(lastReclaimBytes)} of duplicate photos` : 'Subscribe to remove duplicates',
+      sub: 'Your trial has ended. Subscribing unlocks removing duplicates plus new search and indexing — nothing already found is hidden.',
+    });
+    return;
+  }
+
   if (!confirm(`Send ${description} to the Recycle Bin?\n\nReversible: you can Undo right after, or restore from the Recycle Bin later.`)) return;
 
   const original = triggerBtn.textContent;

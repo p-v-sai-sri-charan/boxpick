@@ -24,7 +24,7 @@ once you subscribe, your email.
 
 ## What's gated, what isn't
 
-Per the original plan: an expired trial with no active subscription blocks **new search** (`POST /search`) and **new indexing** (`POST /index/start`) — nothing else. Browsing everything already indexed (people/places/moods/documents/collections/on-this-day/duplicates) stays fully available, and nothing already indexed or thumbnailed is ever touched. The idea is friction toward subscribing, not holding existing work hostage.
+An expired trial with no active subscription blocks **new search** (`POST /search`), **new indexing** (`POST /index/start`), and **removing a duplicate** (`DELETE /photos/{id}` — reclaiming disk space is the headline paid value; the renderer swaps the Remove buttons for a contextual paywall that quotes the reclaimable-GB figure). Nothing else. Browsing everything already indexed — people, places, moods, documents, collections, On This Day, **and the full duplicate groups with their keeper reasoning and reclaim total** — stays fully available. Nothing already found is hidden or re-locked. The idea is friction toward subscribing, not holding existing work hostage.
 
 ## Trial length is server-controlled
 

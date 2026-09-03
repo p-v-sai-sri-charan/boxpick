@@ -1,18 +1,24 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from app.db import repository as repo
+from app.licensing.service import require_active
 
 router = APIRouter()
 
 
-@router.delete("/photos/{photo_id}")
+@router.delete("/photos/{photo_id}", dependencies=[Depends(require_active)])
 def delete_photo(photo_id: int) -> dict:
     """Soft-deletes a single photo row (used by the Duplicates view after the
     Electron main process has already sent the real file to the Recycle Bin
     via shell.trashItem). Never touches the file itself -- that happens on
-    the Electron side, this just stops the row from showing up anywhere."""
+    the Electron side, this just stops the row from showing up anywhere.
+
+    Gated by require_active(): reclaiming space by removing duplicates is a
+    paid action once the trial ends. Browsing the duplicate groups, the
+    reclaim figure and the keeper reasoning all stay open -- nothing already
+    found is hidden or re-locked."""
     conn = repo.connect()
     ok = repo.soft_delete_photo(conn, photo_id)
     conn.commit()

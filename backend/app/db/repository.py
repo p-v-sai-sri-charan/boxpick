@@ -1327,4 +1327,28 @@ def job_status(conn: sqlite3.Connection) -> dict:
              SUM(CASE WHEN status = 'error' THEN 1 ELSE 0 END) AS errors
            FROM photos WHERE status != 'deleted'"""
     ).fetchone()
-    return dict(row)
+    status = dict(row)
+
+    # Throughput + ETA from the last 3 minutes of `indexed_at` timestamps, so
+    # the progress bar can show "~2h 40m left" instead of a bare fraction.
+    status["rate_per_min"] = None
+    status["eta_seconds"] = None
+    if status.get("pending"):
+        rec = conn.execute(
+            """SELECT COUNT(*) AS n,
+                      MIN(indexed_at) AS first_at, MAX(indexed_at) AS last_at
+               FROM photos
+               WHERE status = 'indexed' AND indexed_at IS NOT NULL
+                 AND datetime(indexed_at) >= datetime('now', '-3 minutes')"""
+        ).fetchone()
+        if rec and rec["n"] and rec["first_at"] and rec["last_at"] and rec["first_at"] != rec["last_at"]:
+            span = (_parse_iso(rec["last_at"]) - _parse_iso(rec["first_at"])).total_seconds()
+            if span > 0:
+                rate = rec["n"] / span  # photos/sec
+                status["rate_per_min"] = round(rate * 60, 1)
+                status["eta_seconds"] = int(status["pending"] / rate) if rate > 0 else None
+    return status
+
+
+def _parse_iso(ts: str):
+    return datetime.fromisoformat(str(ts).replace("Z", "+00:00").replace(" ", "T"))
